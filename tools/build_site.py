@@ -20,8 +20,8 @@ from pathlib import Path
 
 import markdown
 
-REPO_URL = "https://github.com/estul-lachin/uig-lab"
-RAW_URL = "https://raw.githubusercontent.com/estul-lachin/uig-lab/main"
+REPO_URL = "https://github.com/estul-lachin/labs"
+RAW_URL = "https://raw.githubusercontent.com/estul-lachin/labs/main"
 # The visit counter is a pinned version with a Subresource Integrity hash; to update it, change both
 # (openssl dgst -sha384 -binary count.vN.js | base64).
 COUNTER_JS = "https://gc.zgo.at/count.v5.js"
