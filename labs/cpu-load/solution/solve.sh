@@ -19,17 +19,23 @@ kill "$ypid"; wait "$ypid" 2>/dev/null || true
 # 4. Per CPU
 mpstat -P ALL 1 1 > /root/mpstat.txt
 
-# 5. The miner: wait for a live instance, then trace it to its parent
-for _ in $(seq 1 20); do pid=$(pgrep -x kdevtmpfsi | head -n1 || true); [ -n "$pid" ] && break; sleep 0.2; done
-path=$(readlink "/proc/$pid/exe")
-# Walk up the PPIDs past helpers like timeout until we reach the shell loop.
-ppid=$pid
-while :; do
-  ppid=$(ps -o ppid= -p "$ppid" | tr -d ' ')
-  case "$(ps -o args= -p "$ppid")" in "/bin/sh "*) break ;; esac
-  [ "$ppid" -le 1 ] && break
-done
-parent=$(ps -o args= -p "$ppid" | awk '{print $NF}')
+# 5. The miner: find a live instance and trace it to the loop that restarts it.
+# Each instance lives only 0.5s, so it (and its timeout parent) can exit between two of these
+# commands; under set -e that used to end the script silently. Retry the whole trace instead.
+trace_miner() {
+  pid=$(pgrep -x kdevtmpfsi | head -n1) && [ -n "$pid" ] || return 1
+  path=$(readlink "/proc/$pid/exe") && [ -n "$path" ] || return 1
+  # Walk up the PPIDs past helpers like timeout until we reach the shell loop.
+  ppid=$pid
+  while :; do
+    ppid=$(ps -o ppid= -p "$ppid" | tr -d ' ') && [ -n "$ppid" ] || return 1
+    [ "$ppid" -gt 1 ] || return 1
+    case "$(ps -o args= -p "$ppid")" in "/bin/sh "*) break ;; esac
+  done
+  parent=$(ps -o args= -p "$ppid" | awk '{print $NF}') && [ -n "$parent" ]
+}
+for _ in $(seq 1 50); do trace_miner && break; sleep 0.1; done
+[ -n "${parent:-}" ] || { echo "solve.sh: could not trace the miner to its parent loop" >&2; exit 1; }
 is=$(for f in /usr/bin/*; do [ -f "$f" ] && cmp -s "$f" "$path" && basename "$f" && break; done)
 kill "$ppid"
 sleep 1
