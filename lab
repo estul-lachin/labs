@@ -401,11 +401,7 @@ cmd_reset() {
   need_lab "$n"
   run_cleanup_cmd "$n"
   compose "$n" down -v --remove-orphans || die "failed to remove $n"
-  if [ "${2:-}" = "--resume" ]; then
-    compose "$n" up -d --no-recreate || die "failed to resume $n"
-  else
-    compose "$n" up -d --build || die "failed to start $n"
-  fi
+  compose "$n" up -d --build || die "failed to start $n"
   echo "Lab $n reset to a fresh environment."
 }
 

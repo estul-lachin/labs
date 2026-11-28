@@ -10,6 +10,33 @@ const path = "/labs/" + dock.dataset.lab;
 let terminal, fit, socket;
 let connected = false;
 let checking = false;
+let labRunning = false; // set by lifecycle.js from ./lab status
+
+// Checks need a running lab, not an open terminal.
+function updateCheck() {
+  check.disabled = checking || !labRunning;
+}
+
+// fetch() that always yields a readable error, even for non-JSON replies (403 text, proxy pages).
+async function fetchJSON(url, options = {}) {
+  let response;
+  try {
+    response = await fetch(url, { cache: "no-store", ...options });
+  } catch {
+    throw new Error("The workbench server is not reachable. Is ./lab dashboard still running?");
+  }
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {}
+  if (!response.ok || data === null) {
+    const detail = data && data.detail;
+    throw new Error(
+      typeof detail === "string" ? detail : "Request failed (HTTP " + response.status + ")",
+    );
+  }
+  return data;
+}
 
 function send(event) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(event));
@@ -28,7 +55,6 @@ function connect() {
     statusLine.textContent = data;
     if (data === "Connected") {
       connected = true;
-      check.disabled = checking;
       send({ type: "resize", cols: terminal.cols, rows: terminal.rows });
     }
   };
@@ -37,12 +63,15 @@ function connect() {
   };
   socket.onclose = () => {
     connected = false;
-    check.disabled = true;
     if (["Connecting…", "Starting the lab…", "Connected"].includes(statusLine.textContent))
       statusLine.textContent = "Session ended.";
     retry.hidden = panel.hidden;
   };
 }
+
+// Leaving the page must end the shell. Chrome can keep a page (and its WebSocket) alive in the
+// back/forward cache, so close it explicitly; a restored page shows "Session ended" and Reconnect.
+window.addEventListener("pagehide", () => socket?.close());
 
 retry.onclick = () => {
   terminal.focus();
@@ -96,32 +125,53 @@ grip.onkeydown = (event) => {
 };
 
 check.onclick = async () => {
-  checking = check.disabled = true;
+  checking = true;
+  updateCheck();
   results.hidden = false;
   results.textContent = "Checking…";
   try {
-    const response = await fetch(path + "/check", { method: "POST" });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.detail || "Check failed");
+    const data = await fetchJSON(path + "/check", { method: "POST" });
+    const { pass, fail, recorded } = data.summary;
     const details = document.createElement("details");
-    details.open = true;
+    details.open = fail > 0;
     const title = document.createElement("summary");
     title.textContent =
-      data.summary.pass + " passed · " + data.summary.fail + " remaining";
+      fail === 0 ? "All passed: " + pass + "/" + pass : pass + " passed · " + fail + " remaining";
+    title.dataset.ok = String(fail === 0);
     details.append(title);
+    let section;
     for (const row of data.checks) {
+      if (row.section !== section) {
+        section = row.section;
+        const heading = document.createElement("p");
+        heading.className = "check-section";
+        heading.textContent = section;
+        details.append(heading);
+      }
       const line = document.createElement("div");
-      line.textContent =
-        (row.ok ? "✓ " : "✗ ") +
-        row.desc +
-        (!row.ok && row.hint ? " — " + row.hint : "");
+      line.dataset.ok = String(row.ok);
+      line.textContent = (row.ok ? "✓ " : "✗ ") + row.desc;
+      if (!row.ok && row.hint) {
+        const hint = document.createElement("span");
+        hint.className = "hint";
+        hint.textContent = " — " + row.hint;
+        line.append(hint);
+      }
       details.append(line);
     }
-    results.replaceChildren(details);
+    const nodes = [details];
+    if (recorded) {
+      const note = document.createElement("p");
+      note.className = "recorded";
+      note.textContent =
+        "Pass recorded in progress.jsonl. Commit it to publish on uig.me/labs.";
+      nodes.push(note);
+    }
+    results.replaceChildren(...nodes);
   } catch (error) {
     results.textContent = error.message;
   } finally {
     checking = false;
-    check.disabled = !connected;
+    updateCheck();
   }
 };

@@ -25,6 +25,7 @@ ROOT = HERE.parent
 ADDRESS = "127.0.0.1:18700"
 ORIGIN = f"http://{ADDRESS}"
 PILOT = {"bash-functions", "backups-rsync-cron"}
+STATUS_TIMEOUT = 20      # seconds for `./lab status`; starting can take longer (image builds)
 catalogue = {
     path.parent.name: parse_conf(path)
     for path in sorted((ROOT / "labs").glob("*/lab.conf"))
@@ -92,20 +93,45 @@ def screenshot(name: str, filename: str):
     return FileResponse(path)
 
 
-async def cli(*args):
+def signal_group(pid, sig):
+    """Signal a process group that may already be gone. macOS answers EPERM, not ESRCH,
+    when the group leader is an unreaped zombie, so both mean "nothing left to signal"."""
+    with suppress(ProcessLookupError, PermissionError):
+        os.killpg(pid, sig)
+
+
+async def cli(*args, timeout=None):
+    """Run ./lab and return (exit code, stdout, stderr). A timeout kills the whole process group."""
     proc = await asyncio.create_subprocess_exec(
-        str(ROOT / "lab"), *args, cwd=ROOT,
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        str(ROOT / "lab"), *args, cwd=ROOT, start_new_session=True,
+        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
     )
-    output, errors = await proc.communicate()
+    try:
+        output, errors = await asyncio.wait_for(proc.communicate(), timeout)
+    except (asyncio.TimeoutError, asyncio.CancelledError):
+        signal_group(proc.pid, signal.SIGKILL)
+        await proc.wait()
+        raise
     return proc.returncode, output.decode(errors="replace"), errors.decode(errors="replace")
 
 
+def json_lines(text):
+    """Parse one JSON object per line; anything else means ./lab misbehaved."""
+    try:
+        return [json.loads(line) for line in text.splitlines() if line.strip()]
+    except json.JSONDecodeError:
+        return None
+
+
 async def lab_status(name):
-    code, output, errors = await cli("status", name, "--json")
-    if code:
-        raise HTTPException(503, errors.strip() or "Could not read lab status")
-    return json.loads(output)
+    try:
+        code, output, errors = await cli("status", name, "--json", timeout=STATUS_TIMEOUT)
+    except asyncio.TimeoutError:
+        raise HTTPException(503, "Docker did not answer in time. Is Docker running?")
+    rows = json_lines(output)
+    if code or not rows:
+        raise HTTPException(503, errors.strip() or "Could not read lab status. Is Docker running?")
+    return rows[-1]
 
 
 async def change_lab(name, action):
@@ -151,11 +177,16 @@ async def check(name: str):
     if name not in PILOT:
         raise HTTPException(404)
     async with locks[name]:
+        if not (await lab_status(name))["running"]:
+            raise HTTPException(409, "Start the lab before running the checks")
         code, output, errors = await cli("check", name, "--json")
-    rows = [json.loads(line) for line in output.splitlines()]
+    rows = json_lines(output)
     if not rows or not rows[-1].get("summary") or (code and not rows[-1]["fail"]):
         raise HTTPException(409, errors.strip() or "Check did not finish")
-    return {"checks": rows[:-1], "summary": rows[-1]}
+    summary = rows[-1]
+    # ./lab check records a full pass in progress.jsonl and says so on stderr.
+    summary["recorded"] = code == 0 and "Recorded." in errors
+    return {"checks": rows[:-1], "summary": summary}
 
 
 async def relay(ws, name):
@@ -198,6 +229,8 @@ async def relay(ws, name):
             except OSError:
                 return
             if not data:
+                if pending:
+                    await ws.send_bytes(pending)
                 return
             if not started:
                 pending += data
@@ -217,14 +250,21 @@ async def relay(ws, name):
 
     async def input_stream():
         while True:
-            event = await ws.receive_json()
+            try:
+                event = json.loads(await ws.receive_text())
+            except (json.JSONDecodeError, KeyError):
+                continue
+            if not isinstance(event, dict):
+                continue
             if event.get("type") == "resize":
-                cols = max(2, min(800, int(event["cols"])))
-                rows = max(1, min(400, int(event["rows"])))
+                try:
+                    cols = max(2, min(800, int(event["cols"])))
+                    rows = max(1, min(400, int(event["rows"])))
+                except (KeyError, TypeError, ValueError):
+                    continue
                 fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-                with suppress(ProcessLookupError):
-                    os.killpg(proc.pid, signal.SIGWINCH)
-            elif event.get("type") == "input":
+                signal_group(proc.pid, signal.SIGWINCH)
+            elif event.get("type") == "input" and isinstance(event.get("data"), str):
                 data = event["data"].encode()
                 while data:
                     try:
@@ -238,19 +278,21 @@ async def relay(ws, name):
         for task in done:
             task.result()
     finally:
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        os.close(master)
-        with suppress(ProcessLookupError):
-            os.killpg(proc.pid, signal.SIGHUP)
         try:
-            await asyncio.wait_for(proc.wait(), 2)
-        except asyncio.TimeoutError:
-            with suppress(ProcessLookupError):
-                os.killpg(proc.pid, signal.SIGKILL)
-            await proc.wait()
-        await cli("close-dashboard-session", name, session)
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            os.close(master)
+            signal_group(proc.pid, signal.SIGHUP)
+            try:
+                await asyncio.wait_for(proc.wait(), 2)
+            except asyncio.TimeoutError:
+                signal_group(proc.pid, signal.SIGKILL)
+                await proc.wait()
+        finally:
+            # docker exec can outlive its client: always end the shell inside the container too.
+            with suppress(asyncio.TimeoutError, OSError):
+                await cli("close-dashboard-session", name, session, timeout=STATUS_TIMEOUT)
 
 
 @app.websocket("/labs/{name}/terminal")

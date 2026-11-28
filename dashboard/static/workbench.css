@@ -359,6 +359,28 @@ button:disabled {
   border-top: 1px solid var(--line);
   padding: 0.25rem 0;
 }
+#results summary[data-ok="true"],
+#results .recorded {
+  color: #146652;
+}
+#results details > div[data-ok="false"] {
+  color: #8a2b1f;
+}
+#results .hint {
+  color: var(--muted);
+}
+#results .check-section {
+  margin: 0.5rem 0 0;
+  font-size: 0.8rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+#results .recorded {
+  margin: 0.4rem 0 0;
+  font-weight: 600;
+}
 .xterm {
   height: 100%;
 }

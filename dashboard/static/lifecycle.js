@@ -8,20 +8,24 @@ let revision = 0;
 
 function showState(state) {
   running = state.any_running;
-  stateLabel.textContent = state.partial ? "Partially running" : running ? "Running" : "Stopped";
+  labRunning = state.running && !state.partial;
+  updateCheck();
+  stateLabel.textContent = state.partial
+    ? "Partially running"
+    : running
+      ? "Running"
+      : state.state === "absent"
+        ? "Not created"
+        : "Stopped";
   stateLabel.dataset.running = String(running);
   actionButton.textContent = running ? "Stop lab" : "Start lab";
   actionButton.disabled = false;
 }
 
-async function readState(action) {
-  const response = await fetch(path + "/" + action, {
+function readState(action) {
+  return fetchJSON(path + "/" + action, {
     method: action === "status" ? "GET" : "POST",
-    cache: "no-store",
   });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.detail || "Could not read lab status");
-  return data;
 }
 
 async function refreshState() {
@@ -37,6 +41,8 @@ async function refreshState() {
     stateLabel.textContent = "Status unavailable";
     delete stateLabel.dataset.running;
     actionButton.disabled = true;
+    labRunning = false;
+    updateCheck();
     labError.textContent = error.message;
     labError.dataset.source = "status";
     labError.hidden = false;
