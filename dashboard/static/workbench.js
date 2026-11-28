@@ -44,6 +44,8 @@ function send(event) {
 
 function connect() {
   retry.hidden = true;
+  // Keep the old output for reference, but mark where the new shell begins.
+  if (socket) terminal.write("\r\n\x1b[2m── new session ──\x1b[0m\r\n");
   statusLine.textContent = "Connecting…";
   socket = new WebSocket("ws://" + location.host + path + "/terminal");
   socket.binaryType = "arraybuffer";

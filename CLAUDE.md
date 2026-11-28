@@ -8,7 +8,7 @@ showcase https://uig.me/labs. Full design: `docs/design.md` (the source of truth
 |---|---|---|---|
 | `./lab` CLI | Owner's Mac (Apple Silicon) | Only the owner | Start, check, reset labs |
 | Showcase site `uig.me/labs` | GitHub Pages (static) | Everyone | Read-only portfolio of passed labs |
-| Local dashboard (phase 3, pilot) | Owner's Mac, 127.0.0.1 | Only the owner | A web UI for `./lab` (`dashboard/`) |
+| Local dashboard (phase 3) | Owner's Mac, 127.0.0.1 | Only the owner | A web UI for `./lab` (`dashboard/`) |
 
 **The dashboard is never public.** It can start containers; only the static showcase (no backend, no actions)
 is exposed to the internet.

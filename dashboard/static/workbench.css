@@ -449,12 +449,29 @@ button:disabled {
 #lab-state::before { content:""; display:inline-block; width:.55rem; height:.55rem; margin-right:.38rem; border-radius:50%; background:#84948d; }
 #lab-state[data-running=true]::before { background:#237d50; }
 .lab-lifecycle button,dialog button { background:white; color:var(--accent); border:1px solid #aabeb4; border-radius:.35rem; padding:.32rem .7rem; }
-#lab-error { flex-basis:100%; margin:0; overflow-wrap:anywhere; max-height:5rem; overflow:auto; color:#812e25; }
+#lab-error { flex-basis:100%; margin:0; overflow-wrap:anywhere; white-space:pre-line; max-height:8rem; overflow:auto; color:#812e25; }
 dialog { width:min(26rem,90vw); padding:1.4rem; color:inherit; border:1px solid var(--line); border-radius:.6rem; }
 dialog::backdrop { background:#12281ec0; }
 dialog form { display:flex; justify-content:flex-end; gap:.6rem; }
-dialog button[value=stop] { background:#873f32; color:white; }
+dialog button[value=confirm] { background:#873f32; color:white; }
 @media(max-width:760px) {
   .lab-lifecycle { margin:.25rem 0; }
   .workspace:has(.lab-lifecycle) #reading h2 { scroll-margin-top:8rem; }
 }
+
+/* Lifecycle extras: reset, help line */
+.lab-buttons { display:flex; gap:.5rem; }
+.lab-lifecycle button.quiet { color:var(--muted); border-color:var(--line); }
+.lab-help { flex-basis:100%; margin:0; color:var(--muted); font-size:.8rem; line-height:1.4; }
+@media(max-width:760px) { .lab-help { display:none; } }
+
+/* Catalogue: intro, running labs, passed marks */
+.catalog-intro { color:var(--muted); margin:-0.4rem 0 1.4rem; }
+#running { margin-bottom:1.6rem; }
+#running .category { color:#237d50; }
+#running-error { color:#812e25; }
+.library li { display:flex; align-items:baseline; gap:.4rem; }
+.library li a { flex:0 1 auto; }
+.library li.is-running a::before { content:"●"; color:#237d50; margin-right:.35rem; font-size:.75em; }
+.passed { color:#237d50; font-weight:650; }
+.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }

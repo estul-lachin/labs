@@ -1,7 +1,7 @@
 # Task: Build uig-lab (a Docker lab for every skill I learn + a public showcase at uig.me/labs)
 
 > Complete instructions for Claude Code, in three phases. Phases 1 and 2 are done; phase 3 (the local dashboard)
-> is in a pilot since 2026-11-28, see below.
+> is live since 2026-11-28, see below.
 >
 > | | |
 > |---|---|
@@ -31,7 +31,7 @@ Language: everything is in English — READMEs, code comments, CLI output and th
 |---|---|---|---|
 | `./lab` CLI | My Mac (Apple Silicon) | Only me | Start, check, reset labs |
 | Showcase site `uig.me/labs` | GitHub Pages (static) | Everyone | Read-only: which labs I've done, what I learned, when I passed |
-| Local dashboard (phase 3, pilot) | My Mac, 127.0.0.1 | Only me | A web UI for `./lab` |
+| Local dashboard (phase 3) | My Mac, 127.0.0.1 | Only me | A web UI for `./lab` |
 
 **The local dashboard can start containers and must never be exposed to the internet. Only the static showcase
 is public; it has no backend and cannot perform any action.**
@@ -293,14 +293,14 @@ meaning:
 
 ---
 
-## Phase 3 (pilot since 2026-11-28): Local dashboard
+## Phase 3 (live since 2026-11-28): Local dashboard
 
-Status: a pilot is live in `dashboard/`, documented in the README under "Local browser workbench".
-It has the lab library with rendered READMEs, and for the two pilot labs (`bash-functions`,
-`backups-rsync-cron`, the `PILOT` set in `dashboard/server.py`) start/stop, check results and an
-in-browser terminal. Not built yet: a reset button, and terminal/actions for the other labs.
+Status: live in `dashboard/`, documented in the README under "Local browser workbench". Every lab
+has the same page: rendered README, start/stop/reset (stop and reset ask for confirmation), check
+results and an in-browser terminal. The library shows passed labs (read from `progress.jsonl`)
+and running labs (`./lab running`, one docker query). A two-lab pilot ran first on 2026-11-28.
 
-Principles (they hold for the pilot and everything after it):
+Principles:
 - The dashboard is a UI layer over `./lab`: every action runs `./lab ...` via subprocess (`--json` where
   the command has it; the terminal runs `./lab shell` in a pty); it never calls Docker directly
 - Runs on the host, not in a container; never mounts the Docker socket

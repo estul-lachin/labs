@@ -1,6 +1,8 @@
 const stateLabel = document.querySelector("#lab-state");
 const actionButton = document.querySelector("#lab-action");
+const resetButton = document.querySelector("#lab-reset");
 const stopDialog = document.querySelector("#stop-dialog");
+const resetDialog = document.querySelector("#reset-dialog");
 const labError = document.querySelector("#lab-error");
 let running = false;
 let updating = false;
@@ -20,12 +22,19 @@ function showState(state) {
   stateLabel.dataset.running = String(running);
   actionButton.textContent = running ? "Stop lab" : "Start lab";
   actionButton.disabled = false;
+  resetButton.disabled = state.state === "absent"; // nothing to reset; Start builds it fresh
 }
 
 function readState(action) {
   return fetchJSON(path + "/" + action, {
     method: action === "status" ? "GET" : "POST",
   });
+}
+
+function showError(message, source) {
+  labError.textContent = message;
+  labError.dataset.source = source;
+  labError.hidden = false;
 }
 
 async function refreshState() {
@@ -40,34 +49,40 @@ async function refreshState() {
     if (current !== revision) return;
     stateLabel.textContent = "Status unavailable";
     delete stateLabel.dataset.running;
-    actionButton.disabled = true;
+    actionButton.disabled = resetButton.disabled = true;
     labRunning = false;
     updateCheck();
-    labError.textContent = error.message;
-    labError.dataset.source = "status";
-    labError.hidden = false;
+    showError(error.message, "status");
   }
 }
+
+const progressText = {
+  start: "Starting… (the first start builds the image and can take a minute)",
+  stop: "Stopping…",
+  reset: "Resetting to a fresh environment…",
+};
 
 async function changeState(action) {
   if (updating) return;
   updating = true;
   revision++;
-  actionButton.disabled = true;
+  actionButton.disabled = resetButton.disabled = true;
   dock.inert = true;
   labError.hidden = true;
-  stateLabel.textContent = action === "stop" ? "Stopping…" : "Starting…";
+  stateLabel.textContent = progressText[action];
   try {
     showState(await readState(action));
-    if (action === "stop") {
-      if (!panel.hidden) toggle.click();
+    if (action !== "start") {
+      // Stop and reset end every shell of this lab. After a stop, close the panel so that
+      // Reconnect does not start the lab again; after a reset it offers a fresh shell.
+      if (action === "stop") {
+        if (!panel.hidden) toggle.click();
+        statusLine.textContent = "";
+      }
       results.hidden = true;
-      statusLine.textContent = "";
     }
   } catch (error) {
-    labError.textContent = error.message;
-    labError.dataset.source = "action";
-    labError.hidden = false;
+    showError(error.message, "action");
   } finally {
     dock.inert = false;
     updating = false;
@@ -75,19 +90,26 @@ async function changeState(action) {
   }
 }
 
+function confirmThen(dialog, action) {
+  dialog.returnValue = "cancel";
+  dialog.showModal();
+  dialog.addEventListener(
+    "close",
+    () => {
+      if (dialog.returnValue === "confirm") changeState(action);
+    },
+    { once: true },
+  );
+}
+
 actionButton.onclick = () => {
-  if (running) {
-    stopDialog.returnValue = "cancel";
-    stopDialog.showModal();
-  } else {
-    changeState("start");
-  }
+  if (running) confirmThen(stopDialog, "stop");
+  else changeState("start");
 };
-stopDialog.addEventListener("close", () => {
-  if (stopDialog.returnValue === "stop") changeState("stop");
-});
+resetButton.onclick = () => confirmThen(resetDialog, "reset");
+
 window.addEventListener("focus", refreshState);
 document.addEventListener("visibilitychange", refreshState);
-new MutationObserver(refreshState).observe(statusLine, {childList: true});
+new MutationObserver(refreshState).observe(statusLine, { childList: true });
 setInterval(refreshState, 8000);
 refreshState();

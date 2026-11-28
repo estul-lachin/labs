@@ -4,6 +4,7 @@ import fcntl
 import json
 import os
 import pty
+import re
 import signal
 import struct
 import termios
@@ -23,8 +24,9 @@ from tools.build_site import parse_conf, render_readme
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 ADDRESS = "127.0.0.1:18700"
+# Docker's CLI prints "What's next: ... Gordon" adverts after some commands; keep them out of the terminal.
+CHILD_ENV = {**os.environ, "DOCKER_CLI_HINTS": "false"}
 ORIGIN = f"http://{ADDRESS}"
-PILOT = {"bash-functions", "backups-rsync-cron"}
 STATUS_TIMEOUT = 20      # seconds for `./lab status`; starting can take longer (image builds)
 catalogue = {
     path.parent.name: parse_conf(path)
@@ -48,6 +50,8 @@ async def local_requests(request: Request, call_next):
     if request.method == "POST" and request.headers.get("origin") != ORIGIN:
         return PlainTextResponse("Local dashboard requests only", status_code=403)
     response = await call_next(request)
+    # Always revalidate: otherwise browsers keep stale JS/CSS after the dashboard is updated.
+    response.headers["Cache-Control"] = "no-cache"
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
         f"connect-src 'self' ws://{ADDRESS}; frame-ancestors 'none'; "
@@ -68,18 +72,33 @@ def vendor(asset: str):
     return FileResponse(HERE / "node_modules" / assets[asset])
 
 
+def passed_labs():
+    """Labs with at least one recorded pass (read-only; only ./lab check writes progress.jsonl)."""
+    passed = set()
+    with suppress(FileNotFoundError):
+        for line in (ROOT / "progress.jsonl").read_text().splitlines():
+            with suppress(json.JSONDecodeError, AttributeError):
+                passed.add(json.loads(line).get("lab"))
+    return passed
+
+
+def known(name):
+    if name not in catalogue:
+        raise HTTPException(404)
+
+
 @app.get("/", response_class=HTMLResponse)
 def index():
-    return templates.get_template("page.html").render(catalogue=catalogue, pilot=PILOT)
+    return templates.get_template("page.html").render(catalogue=catalogue, passed=passed_labs())
 
 
 @app.get("/labs/{name}/", response_class=HTMLResponse)
 def detail(name: str):
-    if name not in catalogue:
-        raise HTTPException(404)
+    known(name)
     body = (ROOT / "labs" / name / "README.md").read_text()
     return templates.get_template("page.html").render(
-        name=name, lab=catalogue[name], body=render_readme(body, f"labs/{name}"), pilot=PILOT
+        name=name, lab=catalogue[name], body=render_readme(body, f"labs/{name}"),
+        passed=name in passed_labs(),
     )
 
 
@@ -103,7 +122,7 @@ def signal_group(pid, sig):
 async def cli(*args, timeout=None):
     """Run ./lab and return (exit code, stdout, stderr). A timeout kills the whole process group."""
     proc = await asyncio.create_subprocess_exec(
-        str(ROOT / "lab"), *args, cwd=ROOT, start_new_session=True,
+        str(ROOT / "lab"), *args, cwd=ROOT, start_new_session=True, env=CHILD_ENV,
         stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
     )
     try:
@@ -134,31 +153,77 @@ async def lab_status(name):
     return rows[-1]
 
 
+def failure(output, errors, fallback):
+    """The last lines of ./lab's own error output, e.g. a port already in use."""
+    lines = (errors or output).strip().splitlines()
+    return "\n".join(lines[-6:]) or fallback
+
+
+PORT_IN_USE = re.compile(
+    r"(?:ports are not available|port is already allocated|address already in use)", re.I
+)
+
+
+async def running_names():
+    with suppress(asyncio.TimeoutError, OSError):
+        code, output, _ = await cli("running", "--json", timeout=STATUS_TIMEOUT)
+        rows = json_lines(output)
+        if not code and rows:
+            return [n for n in rows[0] if n in catalogue]
+    return []
+
+
+async def explain_failure(name, output, errors):
+    """Turn the commonest start failure (two labs on one host port) into a next step."""
+    text = errors or output
+    if not PORT_IN_USE.search(text):
+        return failure(output, errors, "Lab action failed")
+    port = re.search(r"(?:127\.0\.0\.1|0\.0\.0\.0):(\d+)", text)
+    what = f"Port {port.group(1)}" if port else "A port this lab needs"
+    others = [catalogue[n]["TITLE"] for n in await running_names() if n != name]
+    hint = (f"Running now: {', '.join(others)}. Stop it and start this lab again."
+            if others else "Another program on this Mac is using it; close it and try again.")
+    return f"{what} is already in use. {hint}"
+
+
 async def change_lab(name, action):
-    if name not in PILOT:
-        raise HTTPException(404)
+    known(name)
     async with locks[name]:
         state = await lab_status(name)
         if action == "start":
             args = ("up", name, "--resume")
             needed = not state["running"] or state["partial"]
+        elif action == "reset":
+            args, needed = ("reset", name), True
         else:
             args = ("down", name)
             needed = state["any_running"]
         if needed:
             code, output, errors = await cli(*args)
             if code:
-                raise HTTPException(409, (errors or output).strip() or "Lab action failed")
+                raise HTTPException(409, await explain_failure(name, output, errors))
             state = await lab_status(name)
-            if (action == "start" and (not state["running"] or state["partial"])) or (action == "stop" and state["any_running"]):
+            ok = state["running"] and not state["partial"] if action != "stop" else not state["any_running"]
+            if not ok:
                 raise HTTPException(409, "The lab did not reach the requested state")
         return state
 
 
+@app.get("/running")
+async def running():
+    try:
+        code, output, errors = await cli("running", "--json", timeout=STATUS_TIMEOUT)
+    except asyncio.TimeoutError:
+        raise HTTPException(503, "Docker did not answer in time. Is Docker running?")
+    rows = json_lines(output)
+    if code or not rows:
+        raise HTTPException(503, errors.strip() or "Could not list running labs. Is Docker running?")
+    return [{"name": n, "title": catalogue[n]["TITLE"]} for n in rows[0] if n in catalogue]
+
+
 @app.get("/labs/{name}/status")
 async def status(name: str):
-    if name not in PILOT:
-        raise HTTPException(404)
+    known(name)
     return await lab_status(name)
 
 
@@ -172,10 +237,14 @@ async def stop(name: str):
     return await change_lab(name, "stop")
 
 
+@app.post("/labs/{name}/reset")
+async def reset(name: str):
+    return await change_lab(name, "reset")
+
+
 @app.post("/labs/{name}/check")
 async def check(name: str):
-    if name not in PILOT:
-        raise HTTPException(404)
+    known(name)
     async with locks[name]:
         if not (await lab_status(name))["running"]:
             raise HTTPException(409, "Start the lab before running the checks")
@@ -196,7 +265,7 @@ async def relay(ws, name):
         proc = await asyncio.create_subprocess_exec(
             str(ROOT / "lab"), "shell", name, "--dashboard-session", session, cwd=ROOT,
             stdin=slave, stdout=slave, stderr=slave, start_new_session=True,
-            env={**os.environ, "TERM": "xterm-256color"},
+            env={**CHILD_ENV, "TERM": "xterm-256color"},
         )
     except BaseException:
         os.close(master)
@@ -297,7 +366,7 @@ async def relay(ws, name):
 
 @app.websocket("/labs/{name}/terminal")
 async def terminal(ws: WebSocket, name: str):
-    if name not in PILOT or ws.headers.get("origin") != ORIGIN:
+    if name not in catalogue or ws.headers.get("origin") != ORIGIN:
         await ws.close(code=1008)
         return
     await ws.accept()

@@ -3,6 +3,7 @@ const filters = document.querySelector("#filters");
 if (filters) {
   const search = document.querySelector("#search");
   const category = document.querySelector("#category");
+  const progress = document.querySelector("#progress");
   const groups = document.querySelectorAll(".group");
   function filterLabs() {
     const query = search.value.trim().toLowerCase();
@@ -13,6 +14,8 @@ if (filters) {
         const terms = (row.dataset.name + " " + row.textContent).toLowerCase();
         row.hidden =
           (category.value && category.value !== group.dataset.category) ||
+          (progress.value === "passed" && row.dataset.passed !== "yes") ||
+          (progress.value === "todo" && row.dataset.passed === "yes") ||
           !terms.includes(query);
         if (!row.hidden) visible++;
       }
@@ -26,7 +29,7 @@ if (filters) {
   filters.hidden = false;
   filters.addEventListener("input", filterLabs);
   document.querySelector("#clear").onclick = () => {
-    search.value = category.value = "";
+    search.value = category.value = progress.value = "";
     filterLabs();
     search.focus();
   };
@@ -61,4 +64,48 @@ if (outline) {
   main.addEventListener("scroll", markSection, { passive: true });
   window.addEventListener("resize", markSection);
   markSection();
+}
+
+// Home page: labs with running containers, so they are easy to find and stop.
+const runningSection = document.querySelector("#running");
+if (runningSection) {
+  const list = document.querySelector("#running-list");
+  const problem = document.querySelector("#running-error");
+  async function showRunning() {
+    if (document.hidden) return;
+    try {
+      const response = await fetch("/running", { cache: "no-store" });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !Array.isArray(data))
+        throw new Error((data && data.detail) || "Could not list running labs.");
+      list.replaceChildren(
+        ...data.map(({ name, title }) => {
+          const item = document.createElement("li");
+          const link = document.createElement("a");
+          link.href = "/labs/" + encodeURIComponent(name) + "/";
+          const label = document.createElement("span");
+          label.className = "category";
+          label.textContent = "● Running";
+          const heading = document.createElement("h3");
+          heading.textContent = title;
+          const action = document.createElement("span");
+          action.className = "card-action";
+          action.textContent = "Continue ↗";
+          link.append(label, heading, action);
+          item.append(link);
+          return item;
+        }),
+      );
+      runningSection.hidden = data.length === 0;
+      for (const row of document.querySelectorAll(".library li"))
+        row.classList.toggle("is-running", data.some((lab) => lab.name === row.dataset.name));
+      problem.hidden = true;
+    } catch (error) {
+      problem.textContent = error.message;
+      problem.hidden = false;
+    }
+  }
+  showRunning();
+  setInterval(showRunning, 10000);
+  document.addEventListener("visibilitychange", showRunning);
 }

@@ -24,7 +24,7 @@ one bash script manages labs locally, and the public site is purely static.
 ./lab reset hello-world       # wipe everything and start fresh
 ```
 
-Other commands: `new`, `project`, `solve`, `test`, `status`, `info`, `shot`, `site`. Run `./lab help` for the full list.
+Other commands: `new`, `project`, `solve`, `test`, `status`, `running`, `info`, `shot`, `site`, `dashboard`. Run `./lab help` for the full list.
 
 ## When I learn something new
 
@@ -115,17 +115,24 @@ npm --prefix dashboard ci --ignore-scripts
 ./lab dashboard
 ```
 
-Open http://127.0.0.1:18700. Browse the lab library or choose **Browser terminal** for
-`bash-functions` and `backups-rsync-cron`. On either pilot page, **Open terminal** starts
-the lab if needed and opens its configured container shell below the instructions.
-The lab status and **Start lab** or **Stop lab** button are next to the section navigation.
-Stopping requires confirmation and ends all sessions for this lab. Starting resumes the
-existing containers and their saved files. Drag the
-divider or focus it and use the arrow keys to resize. Hide and reopen the panel to keep
-the same shell. Leaving the page ends that shell. The lab stays running and can be managed
-with the existing CLI. **Check** runs the normal checks and records a full pass in
-`progress.jsonl`. The dashboard serves its terminal assets locally and listens on loopback.
-GitHub Pages continues to publish the static showcase.
+Open http://127.0.0.1:18700. The library lists every lab, marks the ones I have passed, and
+shows labs with running containers under **Running now**; filter by text, category or status.
+
+Every lab page has the same controls next to the section navigation:
+
+- **Start lab** / **Stop lab**: starting resumes the existing containers and their saved files
+  (the first start builds the image). Stopping asks for confirmation and ends the lab's shells.
+- **Reset**: asks for confirmation, then wipes the lab back to a fresh environment
+  (`./lab reset`). Recorded passes are kept.
+- **Open terminal** (bottom of the page): starts the lab if needed and opens its container shell
+  below the instructions. Drag the divider, or focus it and use the arrow keys, to resize. Hiding
+  and reopening the panel keeps the same shell; leaving the page ends it.
+- **Check**: runs the normal checks once the lab is running and records a full pass in
+  `progress.jsonl`, exactly like `./lab check`.
+
+The lab keeps running after you leave the page and can still be managed with the CLI. The
+dashboard serves its terminal assets locally and listens on loopback only. GitHub Pages
+continues to publish the static showcase.
 
 ## Labs
 

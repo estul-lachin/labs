@@ -6,7 +6,7 @@
   <title>{{ lab.TITLE if lab else 'Practice labs' }} · Local workbench</title>
   <link rel="stylesheet" href="/static/workbench.css">
   <script defer src="/static/navigation.js"></script>
-  {% if name in pilot %}
+  {% if lab %}
   <link rel="stylesheet" href="/vendor/terminal.css">
   <script defer src="/vendor/terminal.js"></script>
   <script defer src="/vendor/fit.js"></script>
@@ -24,22 +24,29 @@
   <div class="workspace">
     <aside class="rail">
       <a href="/" class="back">← Lab library</a>
-      {% if name in pilot %}
       <div class="lab-lifecycle">
         <span id="lab-state" role="status">Loading status…</span>
-        <button type="button" id="lab-action" disabled>Start lab</button>
+        <div class="lab-buttons">
+          <button type="button" id="lab-action" disabled>Start lab</button>
+          <button type="button" id="lab-reset" class="quiet" disabled>Reset</button>
+        </div>
+        <p class="lab-help">Start the lab, then use <strong>Open terminal</strong> at the bottom of the page.</p>
         <p id="lab-error" role="alert" hidden></p>
       </div>
       <dialog id="stop-dialog" aria-labelledby="stop-title" aria-describedby="stop-description">
         <h2 id="stop-title">Stop this lab?</h2>
-        <p id="stop-description">All terminal sessions for <strong>{{ lab.TITLE }}</strong> will end. Your saved files will be kept.</p>
-        <form method="dialog"><button value="cancel" autofocus>Cancel</button><button value="stop">Stop lab</button></form>
+        <p id="stop-description">All terminal sessions for <strong>{{ lab.TITLE }}</strong> will end. Your files are kept for the next start.</p>
+        <form method="dialog"><button value="cancel" autofocus>Cancel</button><button value="confirm">Stop lab</button></form>
       </dialog>
-      {% endif %}
+      <dialog id="reset-dialog" aria-labelledby="reset-title" aria-describedby="reset-description">
+        <h2 id="reset-title">Reset this lab?</h2>
+        <p id="reset-description">Everything you changed in <strong>{{ lab.TITLE }}</strong> is deleted and the lab starts again from a fresh environment. This cannot be undone. Recorded passes are kept.</p>
+        <form method="dialog"><button value="cancel" autofocus>Cancel</button><button value="confirm" class="danger">Reset lab</button></form>
+      </dialog>
       <nav id="outline" aria-label="Lab sections" hidden><h2>On this page</h2></nav>
     </aside>
     <article class="lesson">
-      <p class="category">{{ lab.CATEGORY }}</p>
+      <p class="category">{{ lab.CATEGORY }}{% if passed %} · <span class="passed">Passed</span>{% endif %}</p>
       <h1>{{ lab.TITLE }}</h1>
       <p class="intro">{{ lab.SUMMARY }}</p>
       <div id="reading">{{ body|safe }}</div>
@@ -48,29 +55,24 @@
 {% else %}
   <div class="catalog">
     <h1>Lab library</h1>
-    <section aria-labelledby="interactive-title">
-      <h2 id="interactive-title">Browser terminal</h2>
-      <ul class="cards">
-      {% for key in pilot|sort %}{% set item = catalogue[key] %}
-        <li><a href="/labs/{{ key }}/">
-          <span class="category">{{ item.CATEGORY }}</span>
-          <h3>{{ item.TITLE }}</h3><p>{{ item.SUMMARY }}</p>
-          <span class="card-action">Open lab <span aria-hidden="true">↗</span></span>
-        </a></li>
-      {% endfor %}
-      </ul>
+    <p class="catalog-intro">Open any lab to read its tasks, start it, and work in a terminal right on the page.</p>
+    <section id="running" aria-labelledby="running-title" hidden>
+      <h2 id="running-title">Running now</h2>
+      <ul class="cards" id="running-list"></ul>
     </section>
+    <p id="running-error" role="alert" hidden></p>
     <section id="library" aria-labelledby="all-labs">
       <div class="catalog-head"><h2 id="all-labs">All labs</h2><span id="match-count" role="status">{{ catalogue|length }} labs</span></div>
       {% set groups = catalogue.items()|groupby('1.CATEGORY') %}
       <div id="filters" hidden>
         <label>Search labs<input id="search" type="search" placeholder="Search by title or lab name"></label>
         <label>Category<select id="category"><option value="">All categories</option>{% for cat, entries in groups %}<option value="{{ cat }}">{{ cat|capitalize }}</option>{% endfor %}</select></label>
+        <label>Status<select id="progress"><option value="">All labs</option><option value="todo">Not passed yet</option><option value="passed">Passed</option></select></label>
       </div>
       {% for cat, entries in groups %}
       <section class="group" data-category="{{ cat }}"><h3>{{ cat|capitalize }}</h3>
         <ul class="library">{% for key, item in entries %}
-          <li data-name="{{ key }}"><a href="/labs/{{ key }}/">{{ item.TITLE }}</a></li>
+          <li data-name="{{ key }}" data-passed="{{ 'yes' if key in passed else 'no' }}"><a href="/labs/{{ key }}/">{{ item.TITLE }}</a>{% if key in passed %} <span class="passed" title="Passed">✓<span class="sr-only"> passed</span></span>{% endif %}</li>
         {% endfor %}</ul>
       </section>
       {% endfor %}
@@ -79,7 +81,7 @@
   </div>
 {% endif %}
 </main>
-{% if name in pilot %}
+{% if lab %}
 <section id="dock" data-lab="{{ name }}" aria-label="Lab terminal">
   <div id="grip" role="separator" tabindex="0" aria-label="Terminal height" aria-orientation="horizontal" hidden></div>
   <div class="controls">

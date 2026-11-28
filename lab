@@ -171,6 +171,7 @@ Usage: ./lab <command> [args]
   info <name>              Show the lab.conf fields
   project <name> [cat]     Create a documented project from templates/project (no container, no checks)
   shot <name> <file> <as>  Add a screenshot to a lab's or project's screenshots/<as>.<ext>
+  running [--json]         List labs that have running containers
   dashboard                Open the local browser workbench at http://127.0.0.1:18700
   site [--progress FILE]   Build the showcase into site/ for a local preview
 
@@ -519,6 +520,30 @@ Check it for private details (usernames, hostnames, real IPs, emails, tokens), t
 EOF
 }
 
+# Labs with at least one running container, from a single docker query (fast enough for the dashboard).
+cmd_running() {
+  local json=0 project n first=1
+  [ "${1:-}" = --json ] && json=1
+  local -A seen=()
+  local projects
+  projects=$(docker ps --filter label=com.docker.compose.project \
+    --format '{{.Label "com.docker.compose.project"}}') || die "cannot reach Docker"
+  [ $json = 1 ] && printf '['
+  while read -r project; do
+    n=${project#kl-}
+    [ "$n" != "$project" ] && [ -f "labs/$n/lab.conf" ] && [ -z "${seen[$n]:-}" ] || continue
+    seen[$n]=1
+    if [ $json = 1 ]; then
+      [ $first = 1 ] && first=0 || printf ','
+      json_str "$n"; printf '%s' "$REPLY"
+    else
+      printf '%s\n' "$n"
+    fi
+  done <<< "$projects"
+  [ $json = 1 ] && printf ']\n'
+  return 0
+}
+
 cmd_dashboard() {
   local py=dashboard/.venv/bin/python
   [ -x "$py" ] && [ -f dashboard/node_modules/@xterm/addon-fit/lib/addon-fit.js ] \
@@ -542,7 +567,7 @@ cmd_site() {
 cmd=${1:-help}
 [ $# -gt 0 ] && shift
 case $cmd in
-  list|new|project|up|shell|check|solve|down|reset|test|status|info|shot|site|dashboard) "cmd_$cmd" "$@" ;;
+  list|new|project|up|shell|check|solve|down|reset|test|status|info|shot|site|dashboard|running) "cmd_$cmd" "$@" ;;
   close-dashboard-session) cmd_close_session "$@" ;;
   help|-h|--help) cmd_help ;;
   *) cmd_help >&2; die "unknown command: $cmd" ;;
