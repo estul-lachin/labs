@@ -7,6 +7,7 @@ import pty
 import re
 import signal
 import struct
+import tempfile
 import termios
 import uuid
 from collections import defaultdict
@@ -53,7 +54,7 @@ async def local_requests(request: Request, call_next):
     # Always revalidate: otherwise browsers keep stale JS/CSS after the dashboard is updated.
     response.headers["Cache-Control"] = "no-cache"
     response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; "
         f"connect-src 'self' ws://{ADDRESS}; frame-ancestors 'none'; "
         "object-src 'none'; base-uri 'none'; form-action 'none'"
     )
@@ -240,6 +241,129 @@ async def stop(name: str):
 @app.post("/labs/{name}/reset")
 async def reset(name: str):
     return await change_lab(name, "reset")
+
+
+# ------------------------------------------------------------------ notes and screenshots
+# Only the owner clicks these: they write to the lab's README "My notes" section and to its
+# screenshots/ folder, exactly what `./lab shot` plus a manual edit would do. Nothing is committed.
+
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,59}$")
+MAX_IMAGE = 15 * 1024 * 1024
+IMAGE_TYPES = [  # (magic prefix, extension)
+    (b"\x89PNG\r\n\x1a\n", "png"),
+    (b"\xff\xd8\xff", "jpg"),
+    (b"GIF87a", "gif"),
+    (b"GIF89a", "gif"),
+]
+notes_locks = defaultdict(asyncio.Lock)
+
+
+def image_extension(data):
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    for magic, ext in IMAGE_TYPES:
+        if data.startswith(magic):
+            return ext
+    return None
+
+
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+
+
+def notes_section(lines):
+    """(start, end) line indexes of the "## My notes" section. A "## " line inside a fenced
+    code block (pasted terminal output, a shell comment) does not end the section."""
+    start = next((i for i, line in enumerate(lines) if line.rstrip() == "## My notes"), None)
+    if start is None:
+        raise HTTPException(409, "This lab's README has no '## My notes' section")
+    fence = None
+    for i in range(start + 1, len(lines)):
+        match = FENCE.match(lines[i])
+        if match:
+            mark = match.group(1)
+            if fence is None:
+                fence = mark
+            elif mark[0] == fence[0] and len(mark) >= len(fence) and not lines[i].strip()[len(mark):].strip():
+                fence = None
+        elif fence is None and lines[i].startswith("## "):
+            return start, i
+    return start, len(lines)
+
+
+def readme_lines(name):
+    return (ROOT / "labs" / name / "README.md").read_text().split("\n")
+
+
+def append_to_notes(name, block):
+    """Append a Markdown block to the end of the README's "## My notes" section."""
+    path = ROOT / "labs" / name / "README.md"
+    lines = readme_lines(name)
+    start, end = notes_section(lines)
+    last = end
+    while last - 1 > start and not lines[last - 1].strip():
+        last -= 1
+    tail = [""] + lines[end:] if end < len(lines) else [""]
+    lines = lines[:last] + [""] + block.rstrip("\n").split("\n") + tail
+    path.write_text("\n".join(lines))
+
+
+def code_block(text):
+    """Fence text so that backticks inside it can't end the block early."""
+    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    fence = "`" * max(3, longest + 1)
+    return f"{fence}text\n{text}\n{fence}"
+
+
+@app.post("/labs/{name}/screenshot")
+async def add_screenshot(name: str, request: Request, alt: str, slug: str):
+    known(name)
+    alt = " ".join(alt.split())
+    if not 3 <= len(alt) <= 200:
+        raise HTTPException(422, "Describe what the screenshot shows (3 to 200 characters)")
+    if not NAME_RE.match(slug):
+        raise HTTPException(422, "File name: lowercase letters, digits and hyphens, e.g. check-passed")
+    if int(request.headers.get("content-length") or 0) > MAX_IMAGE:
+        raise HTTPException(413, "The image is larger than 15 MB")
+    data = await request.body()
+    if len(data) > MAX_IMAGE:
+        raise HTTPException(413, "The image is larger than 15 MB")
+    ext = image_extension(data)
+    if not ext:
+        raise HTTPException(415, "Not a PNG, JPEG, GIF or WebP image")
+    folder = ROOT / "labs" / name / "screenshots"
+    async with notes_locks[name]:
+        notes_section(readme_lines(name))  # fail before saving an image that could not be linked
+        if any((folder / f"{slug}.{e}").exists() for e in ("png", "jpg", "jpeg", "gif", "webp")):
+            raise HTTPException(409, f"screenshots/{slug} already exists; pick another file name")
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / f"upload.{ext}"
+            source.write_bytes(data)
+            code, output, errors = await cli("shot", name, str(source), slug)
+        if code:
+            raise HTTPException(409, failure(output, errors, "Could not save the screenshot"))
+        alt_text = alt.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
+        markdown = f"![{alt_text}](screenshots/{slug}.{ext})"
+        append_to_notes(name, markdown)
+    return {"markdown": markdown, "path": f"labs/{name}/screenshots/{slug}.{ext}"}
+
+
+@app.post("/labs/{name}/notes")
+async def add_note(name: str, request: Request):
+    known(name)
+    try:
+        text = (await request.json())["text"]
+    except (json.JSONDecodeError, KeyError, TypeError):
+        raise HTTPException(422, "Expected {\"text\": ...}")
+    if not isinstance(text, str):
+        raise HTTPException(422, "Expected {\"text\": ...}")
+    text = "\n".join(line.rstrip() for line in text.replace("\r\n", "\n").split("\n")).strip("\n")
+    if not text.strip():
+        raise HTTPException(422, "Select some text in the terminal first")
+    if len(text) > 20000:
+        raise HTTPException(413, "That selection is too long for a note (20,000 characters at most)")
+    async with notes_locks[name]:
+        append_to_notes(name, code_block(text))
+    return {"ok": True}
 
 
 @app.post("/labs/{name}/check")

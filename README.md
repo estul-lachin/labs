@@ -129,6 +129,14 @@ Every lab page has the same controls next to the section navigation:
   and reopening the panel keeps the same shell; leaving the page ends it.
 - **Check**: runs the normal checks once the lab is running and records a full pass in
   `progress.jsonl`, exactly like `./lab check`.
+- **Add screenshot**: press ⌘⌃⇧4 to copy part of the screen, then ⌘V anywhere on the lab page
+  (or drop a file, or **Capture a window**). Describe what it shows, confirm it has no private
+  details, and save: it goes through `./lab shot` (shrunk to 1600px, compressed) into
+  `screenshots/` and its link is appended to the end of **My notes**.
+- **Add selection to notes**: select text in the terminal and click it to append it to
+  **My notes** as a code block (terminal output belongs in code blocks, not screenshots).
+
+Both only change files in the working tree; review them and commit when ready.
 
 The lab keeps running after you leave the page and can still be managed with the CLI. The
 dashboard serves its terminal assets locally and listens on loopback only. GitHub Pages

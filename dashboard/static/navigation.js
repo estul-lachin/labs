@@ -38,17 +38,9 @@ if (filters) {
 
 const outline = document.querySelector("#outline");
 if (outline) {
-  const headings = [...document.querySelectorAll("#reading h2")];
-  const links = headings.map((heading, index) => {
-    if (!heading.id) heading.id = "section-" + (index + 1);
-    const link = document.createElement("a");
-    link.href = "#" + encodeURIComponent(heading.id);
-    link.textContent = heading.textContent;
-    outline.append(link);
-    return link;
-  });
-  outline.hidden = !headings.length;
   const main = document.querySelector("main");
+  let headings = [];
+  let links = [];
   function markSection() {
     const top =
       main.getBoundingClientRect().top + (innerWidth <= 760 ? 86 : 42);
@@ -61,9 +53,25 @@ if (outline) {
       else link.removeAttribute("aria-current");
     });
   }
+  // Built once on load, and again when notes.js swaps in a freshly rendered README.
+  function buildOutline() {
+    headings = [...document.querySelectorAll("#reading h2")];
+    for (const link of links) link.remove();
+    links = headings.map((heading, index) => {
+      if (!heading.id) heading.id = "section-" + (index + 1);
+      const link = document.createElement("a");
+      link.href = "#" + encodeURIComponent(heading.id);
+      link.textContent = heading.textContent;
+      outline.append(link);
+      return link;
+    });
+    outline.hidden = !headings.length;
+    markSection();
+  }
   main.addEventListener("scroll", markSection, { passive: true });
   window.addEventListener("resize", markSection);
-  markSection();
+  document.addEventListener("reading-updated", buildOutline);
+  buildOutline();
 }
 
 // Home page: labs with running containers, so they are easy to find and stop.

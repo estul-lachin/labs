@@ -12,6 +12,7 @@
   <script defer src="/vendor/fit.js"></script>
   <script defer src="/static/workbench.js"></script>
   <script defer src="/static/lifecycle.js"></script>
+  <script defer src="/static/notes.js"></script>
   {% endif %}
 </head>
 <body>
@@ -42,6 +43,40 @@
         <h2 id="reset-title">Reset this lab?</h2>
         <p id="reset-description">Everything you changed in <strong>{{ lab.TITLE }}</strong> is deleted and the lab starts again from a fresh environment. This cannot be undone. Recorded passes are kept.</p>
         <form method="dialog"><button value="cancel" autofocus>Cancel</button><button value="confirm" class="danger">Reset lab</button></form>
+      </dialog>
+      <div class="notes-tools">
+        <button type="button" id="shot-open">Add screenshot</button>
+        <p class="lab-help">Or press <kbd>⌘</kbd><kbd>⌃</kbd><kbd>⇧</kbd><kbd>4</kbd> to copy part of the screen, then <kbd>⌘</kbd><kbd>V</kbd> on this page.</p>
+        <p id="notes-message" role="status" hidden></p>
+      </div>
+      <dialog id="shot-dialog" aria-labelledby="shot-title">
+        <form id="shot-form" method="dialog">
+          <h2 id="shot-title">Add a screenshot to My notes</h2>
+          <div id="shot-drop" class="shot-drop" tabindex="0">
+            <img id="shot-preview" alt="" hidden>
+            <div id="shot-empty">
+              <p><strong>Paste</strong> with <kbd>⌘</kbd><kbd>V</kbd>, or drop an image here.</p>
+              <div class="shot-sources">
+                <button type="button" id="shot-capture">Capture a window</button>
+                <button type="button" id="shot-browse">Choose a file</button>
+              </div>
+            </div>
+            <input type="file" id="shot-file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
+          </div>
+          <label>What does it show? <span class="shot-note">(in English, like the rest of the site)</span>
+            <input id="shot-alt" required minlength="3" maxlength="200" placeholder="e.g. All 18 checks passing">
+          </label>
+          <label>File name
+            <span class="shot-name"><input id="shot-slug" required pattern="[a-z0-9][a-z0-9\-]{0,59}" placeholder="all-checks-passing"><span id="shot-ext">.png</span></span>
+          </label>
+          <label class="shot-confirm"><input type="checkbox" id="shot-private" required>
+            I checked it: no usernames, hostnames, real IPs, emails or tokens (this repo is public).</label>
+          <p id="shot-error" role="alert" hidden></p>
+          <div class="dialog-buttons">
+            <button type="button" id="shot-cancel">Cancel</button>
+            <button type="submit" id="shot-save" class="primary" value="save">Save to My notes</button>
+          </div>
+        </form>
       </dialog>
       <nav id="outline" aria-label="Lab sections" hidden><h2>On this page</h2></nav>
     </aside>
@@ -88,6 +123,7 @@
     <button id="toggle" aria-expanded="false" aria-controls="terminal">Open terminal ↑</button>
     <button id="retry" hidden>Reconnect</button>
     <span id="status" role="status"></span>
+    <button id="note-selection" title="Add the text selected in the terminal to My notes as a code block">Add selection to notes</button>
     <button id="check" disabled>Check</button>
   </div>
   <div id="results" aria-live="polite" hidden></div><div id="terminal" hidden></div>
