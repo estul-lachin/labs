@@ -104,17 +104,28 @@ How it is hosted (set up once, nothing to repeat):
 3. The old address `lab.uig.me` (DNS: CNAME `lab` → `estul-lachin.github.io`) is answered by the
    `redirect-lab` repo, which redirects to `uig.me/labs/` and keeps the path.
 
-## Roadmap
+## Local browser workbench
 
-A local dashboard (phase 3):
+Install the dashboard dependencies once from the repository root (tested with Python 3.12 and npm):
 
-- A UI layer over `./lab`: every action runs `./lab ... --json` via subprocess; it never calls Docker directly
-- Runs on the host, not in a container; never mounts the Docker socket
-- Listens on 127.0.0.1 only, no login; **never deployed to uig.me/labs or any public address**
-- Python 3 + FastAPI + Jinja2 + a little vanilla JS, code in `dashboard/`, started with `./lab dashboard`
-- Pages: lab list and status, start/stop/reset/check buttons, rendered README, check results
-- Lab names must match `[a-z0-9-]` and exist, to prevent command injection
-- An in-browser terminal (xterm.js + WebSocket) comes later still
+```bash
+python3.12 -m venv dashboard/.venv
+dashboard/.venv/bin/pip install -r dashboard/requirements.txt
+npm --prefix dashboard ci --ignore-scripts
+./lab dashboard
+```
+
+Open http://127.0.0.1:18700. Browse the lab library or choose **Browser terminal** for
+`bash-functions` and `backups-rsync-cron`. On either pilot page, **Open terminal** starts
+the lab if needed and opens its configured container shell below the instructions.
+The lab status and **Start lab** or **Stop lab** button are next to the section navigation.
+Stopping requires confirmation and ends all sessions for this lab. Starting resumes the
+existing containers and their saved files. Drag the
+divider or focus it and use the arrow keys to resize. Hide and reopen the panel to keep
+the same shell. Leaving the page ends that shell. The lab stays running and can be managed
+with the existing CLI. **Check** runs the normal checks and records a full pass in
+`progress.jsonl`. The dashboard serves its terminal assets locally and listens on loopback.
+GitHub Pages continues to publish the static showcase.
 
 ## Labs
 
