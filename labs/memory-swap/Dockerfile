@@ -8,7 +8,9 @@ RUN apt-get update \
 # Task 6: a script that holds about 150 MB and runs under a kernel-thread name. bash reads it from
 # stdin, so its path doesn't show in ps.
 RUN mkdir -p /usr/local/lib/.cache \
- && printf '%s\n' 'blob=$(head -c 150000000 /dev/zero | tr "\0" a)' 'while :; do sleep 3600; done' > /usr/local/lib/.cache/kmon \
+ && printf '%s\n' 'blob=$(head -c 150000000 /dev/zero | tr "\0" a)' \
+      'cat /sys/fs/cgroup/memory.current > /run/.lab-hog-memory-before' \
+      'while :; do sleep 3600; done' > /usr/local/lib/.cache/kmon \
  && printf '%s\n' '#!/bin/bash' '[ -f /run/.lab-hog-pid ] && exit 0' \
       '(exec -a "[kswapd1]" bash < /usr/local/lib/.cache/kmon) >/dev/null 2>&1 &' \
       'echo $! > /run/.lab-hog-pid' \

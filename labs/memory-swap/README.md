@@ -84,6 +84,16 @@ Check your work from the host: `./lab check memory-swap`
 <!-- Screenshots: ./lab shot memory-swap ~/Screenshots/<file>.png <name>, then link it as
      ![what it shows](screenshots/<name>.png). Prefer code blocks for terminal output. -->
 
+![free-h](screenshots/free-h.png)
+
+![memory-info](screenshots/memory-info.png)
+
+![top-memory](screenshots/top-memory.png)
+
+![swappiness](screenshots/swappiness.png)
+
+![container-max-memory](screenshots/container-max-memory.png)
+
 ## Related
 
 - [disk-io](../disk-io/): the same hunt for disk writes
