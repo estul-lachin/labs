@@ -546,7 +546,8 @@ cmd_running() {
 
 cmd_dashboard() {
   local py=dashboard/.venv/bin/python
-  [ -x "$py" ] && [ -f dashboard/node_modules/@xterm/addon-fit/lib/addon-fit.js ] \
+  [ -x "$py" ] && [ -f dashboard/node_modules/@xterm/addon-fit/lib/addon-fit.js ] &&
+    [ -f dashboard/node_modules/markdown-it/dist/browser/markdown-it.umd.min.js ] \
     || die "install dashboard dependencies first (see Local browser workbench in README.md)"
   echo "Open http://127.0.0.1:18700 in your browser."
   exec "$py" -m uvicorn dashboard.server:app --host 127.0.0.1 --port 18700 --no-proxy-headers

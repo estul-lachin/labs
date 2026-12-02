@@ -2,7 +2,8 @@
   "name": "uig-lab-dashboard",
   "private": true,
   "dependencies": {
+    "@xterm/addon-fit": "0.10.0",
     "@xterm/xterm": "5.5.0",
-    "@xterm/addon-fit": "0.10.0"
+    "markdown-it": "15.0.3"
   }
 }

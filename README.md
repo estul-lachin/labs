@@ -129,6 +129,15 @@ Every lab page has the same controls next to the section navigation:
   and reopening the panel keeps the same shell; leaving the page ends it.
 - **Check**: runs the normal checks once the lab is running and records a full pass in
   `progress.jsonl`, exactly like `./lab check`.
+- **Local AI** in the page header opens a chat about the current lab. Enter sends a message,
+  Shift+Enter adds a line, and **Add terminal selection** inserts selected output into the draft.
+  Closing the panel keeps the conversation on the page. Each request includes up to seven prior
+  exchanges. Reloading the page clears the conversation.
+  After a check hint, **Continue in chat** carries the failed item and its hint into the conversation.
+- **Ask local AI** appears beside each failed check. Optionally select terminal text, then click
+  for a short Chinese hint. The dashboard sends the lab objective, failed item, grader hint and
+  selection to Qwen on this Mac. Start LM Studio's API with
+  `lms server start --bind 127.0.0.1 --port 1234` and have `qwen3.8-27b` available.
 - **Add screenshot**: press ⌘⌃⇧4 to copy part of the screen, then ⌘V anywhere on the lab page
   (or drop a file, or **Capture a window**). Describe what it shows, confirm it has no private
   details, and save: it goes through `./lab shot` (shrunk to 1600px, compressed) into

@@ -10,15 +10,18 @@
   <link rel="stylesheet" href="/vendor/terminal.css">
   <script defer src="/vendor/terminal.js"></script>
   <script defer src="/vendor/fit.js"></script>
+  <script defer src="/vendor/markdown-it.js"></script>
   <script defer src="/static/workbench.js"></script>
   <script defer src="/static/lifecycle.js"></script>
+  <script defer src="/static/chat.js"></script>
   <script defer src="/static/notes.js"></script>
   {% endif %}
 </head>
 <body>
 <header class="mast"><div class="mast-inner">
   <a class="brand" href="/"><b aria-hidden="true">›_</b> Practice labs</a>
-  <span class="local">Local workbench</span>
+  {% if lab %}<button id="chat-open" aria-controls="chat-panel" aria-expanded="false">Local AI</button>
+  {% else %}<span class="local">Local workbench</span>{% endif %}
 </div></header>
 <main>
 {% if lab %}
@@ -117,6 +120,19 @@
 {% endif %}
 </main>
 {% if lab %}
+<dialog id="chat-panel" aria-labelledby="chat-title">
+  <header><div><h2 id="chat-title">Local AI</h2><small>{{ lab.TITLE }}</small></div>
+    <button type="button" id="chat-close" aria-label="Close chat">Close</button></header>
+  <div id="chat-log" role="log" aria-label="Conversation"></div>
+  <form id="chat-form">
+    <label for="chat-draft" class="sr-only">Message to Local AI</label>
+    <textarea id="chat-draft" maxlength="16000" rows="3" placeholder="Ask about this lab…"></textarea>
+    <small id="chat-context" hidden>Only the last 7 exchanges accompany your next message.</small>
+    <div id="chat-status" role="status"></div>
+    <div class="chat-actions"><button type="button" id="chat-attach">Add terminal selection</button>
+      <button type="submit" id="chat-send">Send</button></div>
+  </form>
+</dialog>
 <section id="dock" data-lab="{{ name }}" aria-label="Lab terminal">
   <div id="grip" role="separator" tabindex="0" aria-label="Terminal height" aria-orientation="horizontal" hidden></div>
   <div class="controls">

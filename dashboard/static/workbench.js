@@ -126,6 +126,60 @@ grip.onkeydown = (event) => {
   }
 };
 
+function addHintButton(line, row) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "ai-hint-button";
+  button.textContent = "Ask local AI";
+  button.title = "Ask for a hint. Select terminal text first to include it.";
+  const reply = document.createElement("div");
+  reply.className = "ai-hint-reply";
+  button.onclick = async () => {
+    const selection = panel.hidden ? "" : terminal?.getSelection() || "";
+    if (selection.length > 4000) {
+      reply.textContent = "Select up to 4,000 characters and try again.";
+      return;
+    }
+    button.disabled = true;
+    reply.textContent = "Thinking locally…";
+    try {
+      const data = await fetchJSON(path + "/hint", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          section: row.section || "", check: row.desc, grader_hint: row.hint || "", selection,
+        }),
+      });
+      reply.replaceChildren(renderAIReply(data.hint));
+      if (data.truncated) reply.append(" — Hint cut short.");
+      const follow = document.createElement("button");
+      follow.type = "button";
+      follow.className = "ai-hint-button";
+      follow.textContent = "Continue in chat";
+      const answer = { role: "assistant", content: data.hint };
+      follow.onclick = () => {
+        openChat(follow);
+        if (chatSend.disabled) {
+          chatStatus.textContent = "Wait for the current reply, then choose Continue in chat again.";
+          return;
+        }
+        const context = [
+          row.section, "Failed check: " + row.desc,
+          row.hint && "Grader hint: " + row.hint,
+          selection && "Selected terminal output:\n" + selection,
+        ].filter(Boolean).join("\n");
+        continueFromHint(context, answer, data.truncated);
+      };
+      reply.append(follow);
+    } catch (error) {
+      reply.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  };
+  line.append(button, reply);
+}
+
 check.onclick = async () => {
   checking = true;
   updateCheck();
@@ -159,6 +213,7 @@ check.onclick = async () => {
         hint.textContent = " — " + row.hint;
         line.append(hint);
       }
+      if (!row.ok) addHintButton(line, row);
       details.append(line);
     }
     const nodes = [details];
