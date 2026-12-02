@@ -126,6 +126,13 @@ grip.onkeydown = (event) => {
   }
 };
 
+let hintRequests = new AbortController();
+function cancelHints() {
+  hintRequests.abort();
+  hintRequests = new AbortController();
+}
+window.addEventListener("pagehide", cancelHints);
+
 function addHintButton(line, row) {
   const button = document.createElement("button");
   button.type = "button";
@@ -140,11 +147,12 @@ function addHintButton(line, row) {
       reply.textContent = "Select up to 4,000 characters and try again.";
       return;
     }
+    const { signal } = hintRequests;
     button.disabled = true;
     reply.textContent = "Thinking locally…";
     try {
       const data = await fetchJSON(path + "/hint", {
-        method: "POST",
+        method: "POST", signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           section: row.section || "", check: row.desc, grader_hint: row.hint || "", selection,
@@ -172,7 +180,7 @@ function addHintButton(line, row) {
       };
       reply.append(follow);
     } catch (error) {
-      reply.textContent = error.message;
+      reply.textContent = signal.aborted ? "Hint cancelled." : error.message;
     } finally {
       button.disabled = false;
     }
@@ -181,6 +189,7 @@ function addHintButton(line, row) {
 }
 
 check.onclick = async () => {
+  cancelHints();
   checking = true;
   updateCheck();
   results.hidden = false;

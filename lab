@@ -550,7 +550,7 @@ cmd_dashboard() {
     [ -f dashboard/node_modules/markdown-it/dist/browser/markdown-it.umd.min.js ] \
     || die "install dashboard dependencies first (see Local browser workbench in README.md)"
   echo "Open http://127.0.0.1:18700 in your browser."
-  exec "$py" -m uvicorn dashboard.server:app --host 127.0.0.1 --port 18700 --no-proxy-headers
+  exec "$py" -m dashboard.server
 }
 
 cmd_site() {

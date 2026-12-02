@@ -1,7 +1,6 @@
 """Local lab catalogue and browser terminal. Run from the repository root."""
 import asyncio
 import fcntl
-from http.client import HTTPConnection, HTTPException as HTTPClientError
 import json
 import os
 import pty
@@ -16,6 +15,8 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Literal
 
+import httpx
+import uvicorn
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
@@ -37,6 +38,7 @@ catalogue = {
     for path in sorted((ROOT / "labs").glob("*/lab.conf"))
 }
 locks = defaultdict(asyncio.Lock)
+workbench_stopping = asyncio.Event()
 templates = Environment(loader=FileSystemLoader(HERE / "templates"), autoescape=select_autoescape())
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])
@@ -394,7 +396,7 @@ class HintRequest(BaseModel):
 
 
 @app.post("/labs/{name}/hint")
-def local_hint(name: str, item: HintRequest):
+async def local_hint(name: str, item: HintRequest, request: Request):
     known(name)
     context = {
         "lab": catalogue[name]["TITLE"], "objective": catalogue[name]["SUMMARY"],
@@ -412,7 +414,7 @@ def local_hint(name: str, item: HintRequest):
         {"role": "system", "content": instructions},
         {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
     ]
-    reply, truncated = model_reply(messages)
+    reply, truncated = await model_reply(messages, request)
     return {"hint": reply, "truncated": truncated}
 
 
@@ -426,7 +428,7 @@ class ChatRequest(BaseModel):
 
 
 @app.post("/labs/{name}/chat")
-def local_chat(name: str, chat: ChatRequest):
+async def local_chat(name: str, chat: ChatRequest, request: Request):
     known(name)
     if chat.messages[-1].role != "user":
         raise HTTPException(422, "The last message must be a question.")
@@ -445,35 +447,50 @@ def local_chat(name: str, chat: ChatRequest):
         {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
         *[message.model_dump() for message in chat.messages],
     ]
-    reply, truncated = model_reply(messages)
+    reply, truncated = await model_reply(messages, request)
     return {"reply": reply, "truncated": truncated}
 
 
-def model_reply(messages):
-    payload = {"model": "qwen3.8-27b", "max_tokens": 700, "temperature": 0.3,
+async def model_reply(messages, request):
+    async def disconnected():
+        while (await request.receive())["type"] != "http.disconnect":
+            pass
+
+    payload = {"model": "qwen3.8-27b", "ttl": 60, "max_tokens": 700, "temperature": 0.3,
                "messages": messages}
-    connection = HTTPConnection("127.0.0.1", 1234, timeout=120)
     try:
-        connection.request("POST", "/v1/chat/completions", json.dumps(payload),
-                           {"Content-Type": "application/json"})
-        response = connection.getresponse()
-        if response.status != 200:
+        async with httpx.AsyncClient(trust_env=False, timeout=120) as client:
+            generate = asyncio.create_task(client.post(
+                "http://127.0.0.1:1234/v1/chat/completions", json=payload))
+            left = asyncio.create_task(disconnected())
+            stopping = asyncio.create_task(workbench_stopping.wait())
+            tasks = (generate, left, stopping)
+            try:
+                done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                if stopping in done:
+                    raise HTTPException(503, "Workbench is shutting down")
+                if left in done:
+                    raise HTTPException(499, "Request cancelled")
+                response = generate.result()
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+        if response.status_code != 200:
             raise HTTPException(502, "LM Studio rejected the request. Check that qwen3.8-27b is available.")
-        choice = json.load(response)["choices"][0]
+        choice = response.json()["choices"][0]
         truncated = choice.get("finish_reason") == "length"
         reply = choice["message"]["content"]
         if not isinstance(reply, str) or not reply.strip():
             if truncated:
                 raise HTTPException(502, "The model reached its output limit before answering. Try a narrower question or a shorter selection.")
             raise ValueError("Missing reply")
-    except TimeoutError:
+    except httpx.TimeoutException:
         raise HTTPException(504, "The local model timed out. Wait for it to load and try again.")
-    except (OSError, HTTPClientError):
+    except httpx.RequestError:
         raise HTTPException(503, "Start LM Studio with: lms server start --bind 127.0.0.1 --port 1234")
     except (ValueError, IndexError, KeyError, TypeError, AttributeError):
         raise HTTPException(502, "The local model returned no readable reply. Try again.")
-    finally:
-        connection.close()
     return reply.strip(), truncated
 
 
@@ -602,3 +619,13 @@ async def terminal(ws: WebSocket, name: str):
     finally:
         with suppress(RuntimeError, OSError, WebSocketDisconnect):
             await ws.close()
+
+class WorkbenchServer(uvicorn.Server):
+    async def shutdown(self, sockets=None):
+        # Release active model requests before Uvicorn waits for HTTP handlers to finish.
+        workbench_stopping.set()
+        await super().shutdown(sockets)
+
+
+if __name__ == "__main__":
+    WorkbenchServer(uvicorn.Config(app, host="127.0.0.1", port=18700, proxy_headers=False)).run()

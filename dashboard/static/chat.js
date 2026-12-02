@@ -10,6 +10,8 @@ const chatHistory = [];
 const historyLimit = 14; // Seven completed exchanges, plus the new question in each request.
 const chatContext = document.querySelector("#chat-context");
 let chatTrigger = chatOpen;
+let chatRequest;
+window.addEventListener("pagehide", () => chatRequest?.abort());
 
 function openChat(trigger) {
   chatTrigger = trigger;
@@ -24,6 +26,7 @@ chatPanel.onkeydown = (event) => {
   if (event.key === "Escape") chatPanel.close();
 };
 chatPanel.onclose = () => {
+  chatRequest?.abort();
   chatOpen.setAttribute("aria-expanded", "false");
   (chatTrigger.isConnected ? chatTrigger : chatOpen).focus();
 };
@@ -101,9 +104,10 @@ chatForm.onsubmit = async (event) => {
   chatDraft.readOnly = true;
   chatStatus.textContent = "Thinking locally…";
   chatDraft.value = "";
+  chatRequest = new AbortController();
   try {
     const data = await fetchJSON(path + "/chat", {
-      method: "POST",
+      method: "POST", signal: chatRequest.signal,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ messages: [...chatHistory.slice(-historyLimit), question] }),
     });
@@ -113,8 +117,9 @@ chatForm.onsubmit = async (event) => {
   } catch (error) {
     entry.remove();
     chatDraft.value = content;
-    chatStatus.textContent = error.message;
+    chatStatus.textContent = chatRequest.signal.aborted ? "Generation cancelled." : error.message;
   } finally {
+    chatRequest = null;
     chatSend.disabled = chatAttach.disabled = false;
     chatDraft.readOnly = false;
   }

@@ -79,6 +79,8 @@ async function changeState(action) {
         if (!panel.hidden) toggle.click();
         statusLine.textContent = "";
       }
+      cancelHints();
+      chatRequest?.abort();
       results.hidden = true;
     }
   } catch (error) {

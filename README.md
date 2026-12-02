@@ -133,6 +133,9 @@ Every lab page has the same controls next to the section navigation:
   Shift+Enter adds a line, and **Add terminal selection** inserts selected output into the draft.
   Closing the panel keeps the conversation on the page. Each request includes up to seven prior
   exchanges. Reloading the page clears the conversation.
+  Closing chat cancels a pending answer and restores the draft. Leaving the page cancels its requests. Exiting the workbench
+  cancels all its pending AI requests. Opening the page or chat does not load Qwen. LM Studio unloads a model loaded
+  on demand by the workbench after 60 idle seconds. A previously loaded instance may retain its own timer.
   After a check hint, **Continue in chat** carries the failed item and its hint into the conversation.
 - **Ask local AI** appears beside each failed check. Optionally select terminal text, then click
   for a short Chinese hint. The dashboard sends the lab objective, failed item, grader hint and
