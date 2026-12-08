@@ -63,6 +63,8 @@ Running a control `GET /` (returning `403 Forbidden`) followed by the `POST` to 
 
 ![Wireshark capture showing GET / control (403) and POST /vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php (200 OK) with the PHP body expanded](screenshots/01-wireshark-phpunit-post.jpg)
 
+![Wireshark capture of the HTTP 200 OK response returning the executed command output (PAST752979 and uid=0)](screenshots/02-wireshark-phpunit-response.jpg)
+
 **3. Offline Wazuh rule validation (`100233` / level 12)**
 
 Feeding the original honeypot `full_log` JSON through `wazuh-logtest-legacy` confirmed:
