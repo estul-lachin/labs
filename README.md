@@ -140,7 +140,9 @@ Every lab page has the same controls next to the section navigation:
 - **Ask local AI** appears beside each failed check. Optionally select terminal text, then click
   for a short Chinese hint. The dashboard sends the lab objective, failed item, grader hint and
   selection to Qwen on this Mac. Start LM Studio's API with
-  `lms server start --bind 127.0.0.1 --port 1234` and have `qwen3.8-27b` available.
+  `lms server start --bind 127.0.0.1 --port 1234` and have `qwen4-35b-a3b` available. To point
+  at a different endpoint, model or idle TTL, set `UIG_LAB_AI_URL`, `UIG_LAB_AI_MODEL` and
+  `UIG_LAB_AI_TTL` (`0` omits `ttl`) before running `./lab dashboard`.
 - **Add screenshot**: press ⌘⌃⇧4 to copy part of the screen, then ⌘V anywhere on the lab page
   (or drop a file, or **Capture a window**). Describe what it shows, confirm it has no private
   details, and save: it goes through `./lab shot` (shrunk to 1600px, compressed) into

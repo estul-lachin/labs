@@ -82,18 +82,23 @@ function flash(message, ok = true) {
 
 // Re-render the README in place: a full reload would end the terminal session.
 async function refreshReading() {
-  const response = await fetch(location.pathname, { cache: "no-store" });
-  const page = new DOMParser().parseFromString(await response.text(), "text/html");
-  const fresh = page.querySelector("#reading");
-  if (!fresh) return;
-  document.querySelector("#reading").replaceWith(fresh);
-  document.dispatchEvent(new Event("reading-updated"));
-  const notes = [...fresh.querySelectorAll("h2")].find((h) => h.textContent.trim() === "My notes");
-  const added = notes && nextSectionLastChild(notes);
-  (added || notes)?.scrollIntoView({ behavior: "smooth", block: "center" });
-  if (added) {
-    added.classList.add("just-added");
-    setTimeout(() => added.classList.remove("just-added"), 2500);
+  try {
+    const response = await fetch(location.pathname, { cache: "no-store" });
+    if (!response.ok) return;
+    const page = new DOMParser().parseFromString(await response.text(), "text/html");
+    const fresh = page.querySelector("#reading");
+    if (!fresh) return;
+    document.querySelector("#reading").replaceWith(fresh);
+    document.dispatchEvent(new Event("reading-updated"));
+    const notes = [...fresh.querySelectorAll("h2")].find((h) => h.textContent.trim() === "My notes");
+    const added = notes && nextSectionLastChild(notes);
+    (added || notes)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (added) {
+      added.classList.add("just-added");
+      setTimeout(() => added.classList.remove("just-added"), 2500);
+    }
+  } catch {
+    // The file is already saved; skip in-place refresh if the reload fetch fails.
   }
 }
 
@@ -221,7 +226,7 @@ shotForm.addEventListener("submit", async (event) => {
 // ---- terminal selection as a code block
 
 noteSelection.onclick = async () => {
-  const text = terminal?.getSelection() || "";
+  const text = panel.hidden ? "" : terminal?.getSelection() || "";
   if (!text.trim()) {
     flash("Select some text in the terminal first, then click Add selection to notes.", false);
     return;

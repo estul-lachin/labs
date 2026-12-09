@@ -105,7 +105,8 @@ toggle.onclick = () => {
   }
   fit.fit();
   terminal.focus();
-  if (!socket || socket.readyState === WebSocket.CLOSED) connect();
+  if (!socket || socket.readyState === WebSocket.CLOSED || socket.readyState === WebSocket.CLOSING)
+    connect();
 };
 
 function resize(height) {

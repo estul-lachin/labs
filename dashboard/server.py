@@ -33,6 +33,28 @@ ADDRESS = "127.0.0.1:18700"
 CHILD_ENV = {**os.environ, "DOCKER_CLI_HINTS": "false"}
 ORIGIN = f"http://{ADDRESS}"
 STATUS_TIMEOUT = 20      # seconds for `./lab status`; starting can take longer (image builds)
+
+
+def _ai_url() -> str:
+    raw = os.environ.get("UIG_LAB_AI_URL", "http://127.0.0.1:1234/v1/chat/completions").strip().rstrip("/")
+    if raw.endswith("/v1/chat/completions"):
+        return raw
+    if raw.endswith("/v1"):
+        return f"{raw}/chat/completions"
+    return f"{raw}/v1/chat/completions"
+
+
+def _ai_model() -> str:
+    return os.environ.get("UIG_LAB_AI_MODEL", "qwen4-35b-a3b").strip() or "qwen4-35b-a3b"
+
+
+def _ai_ttl() -> int | None:
+    raw = os.environ.get("UIG_LAB_AI_TTL", "60").strip()
+    try:
+        ttl = int(raw)
+    except ValueError:
+        return 60
+    return ttl if ttl > 0 else None
 catalogue = {
     path.parent.name: parse_conf(path)
     for path in sorted((ROOT / "labs").glob("*/lab.conf"))
@@ -111,10 +133,15 @@ def detail(name: str):
 
 @app.get("/labs/{name}/screenshots/{filename}")
 def screenshot(name: str, filename: str):
-    if name not in catalogue or Path(filename).suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
+    if (
+        name not in catalogue
+        or Path(filename).name != filename
+        or Path(filename).suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+    ):
         raise HTTPException(404)
-    path = ROOT / "labs" / name / "screenshots" / filename
-    if not path.is_file() or path.is_symlink():
+    folder = (ROOT / "labs" / name / "screenshots").resolve()
+    path = folder / filename
+    if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(folder):
         raise HTTPException(404)
     return FileResponse(path)
 
@@ -328,8 +355,14 @@ async def add_screenshot(name: str, request: Request, alt: str, slug: str):
         raise HTTPException(422, "Describe what the screenshot shows (3 to 200 characters)")
     if not NAME_RE.match(slug):
         raise HTTPException(422, "File name: lowercase letters, digits and hyphens, e.g. check-passed")
-    if int(request.headers.get("content-length") or 0) > MAX_IMAGE:
-        raise HTTPException(413, "The image is larger than 15 MB")
+    raw_length = request.headers.get("content-length")
+    if raw_length is not None:
+        try:
+            content_length = int(raw_length)
+        except ValueError:
+            raise HTTPException(400, "Invalid Content-Length header")
+        if content_length > MAX_IMAGE:
+            raise HTTPException(413, "The image is larger than 15 MB")
     data = await request.body()
     if len(data) > MAX_IMAGE:
         raise HTTPException(413, "The image is larger than 15 MB")
@@ -456,12 +489,15 @@ async def model_reply(messages, request):
         while (await request.receive())["type"] != "http.disconnect":
             pass
 
-    payload = {"model": "qwen3.8-27b", "ttl": 60, "max_tokens": 700, "temperature": 0.3,
-               "messages": messages}
+    url = _ai_url()
+    model = _ai_model()
+    ttl = _ai_ttl()
+    payload = {"model": model, "max_tokens": 700, "temperature": 0.3, "messages": messages}
+    if ttl is not None:
+        payload["ttl"] = ttl
     try:
         async with httpx.AsyncClient(trust_env=False, timeout=120) as client:
-            generate = asyncio.create_task(client.post(
-                "http://127.0.0.1:1234/v1/chat/completions", json=payload))
+            generate = asyncio.create_task(client.post(url, json=payload))
             left = asyncio.create_task(disconnected())
             stopping = asyncio.create_task(workbench_stopping.wait())
             tasks = (generate, left, stopping)
@@ -477,7 +513,7 @@ async def model_reply(messages, request):
                     task.cancel()
                 await asyncio.gather(*tasks, return_exceptions=True)
         if response.status_code != 200:
-            raise HTTPException(502, "LM Studio rejected the request. Check that qwen3.8-27b is available.")
+            raise HTTPException(502, f"LM Studio rejected the request. Check that {model} is available.")
         choice = response.json()["choices"][0]
         truncated = choice.get("finish_reason") == "length"
         reply = choice["message"]["content"]
@@ -488,7 +524,11 @@ async def model_reply(messages, request):
     except httpx.TimeoutException:
         raise HTTPException(504, "The local model timed out. Wait for it to load and try again.")
     except httpx.RequestError:
-        raise HTTPException(503, "Start LM Studio with: lms server start --bind 127.0.0.1 --port 1234")
+        raise HTTPException(
+            503,
+            "Could not reach LM Studio. Start it with: lms server start --bind 127.0.0.1 --port 1234 "
+            "(or set UIG_LAB_AI_URL if it listens on another address).",
+        )
     except (ValueError, IndexError, KeyError, TypeError, AttributeError):
         raise HTTPException(502, "The local model returned no readable reply. Try again.")
     return reply.strip(), truncated
