@@ -134,15 +134,13 @@ Every lab page has the same controls next to the section navigation:
   Closing the panel keeps the conversation on the page. Each request includes up to seven prior
   exchanges. Reloading the page clears the conversation.
   Closing chat cancels a pending answer and restores the draft. Leaving the page cancels its requests. Exiting the workbench
-  cancels all its pending AI requests. Opening the page or chat does not load Qwen. LM Studio unloads a model loaded
-  on demand by the workbench after 60 idle seconds. A previously loaded instance may retain its own timer.
+  cancels all its pending AI requests. Opening the page or chat does not load Qwen. The shared llama.cpp server releases model memory after 60 idle seconds.
   After a check hint, **Continue in chat** carries the failed item and its hint into the conversation.
 - **Ask local AI** appears beside each failed check. Optionally select terminal text, then click
   for a short Chinese hint. The dashboard sends the lab objective, failed item, grader hint and
-  selection to Qwen on this Mac. Start LM Studio's API with
-  `lms server start --bind 127.0.0.1 --port 1234` and have `qwen4-35b-a3b` available. To point
-  at a different endpoint, model or idle TTL, set `UIG_LAB_AI_URL`, `UIG_LAB_AI_MODEL` and
-  `UIG_LAB_AI_TTL` (`0` omits `ttl`) before running `./lab dashboard`.
+  selection to Qwen on this Mac. The shared llama.cpp server exposes
+  `qwen4-35b-a3b` on port 1234. To use another endpoint or model, set
+  `UIG_LAB_AI_URL` or `UIG_LAB_AI_MODEL` before running `./lab dashboard`.
 - **Add screenshot**: press ⌘⌃⇧4 to copy part of the screen, then ⌘V anywhere on the lab page
   (or drop a file, or **Capture a window**). Describe what it shows, confirm it has no private
   details, and save: it goes through `./lab shot` (shrunk to 1600px, compressed) into

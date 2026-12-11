@@ -48,13 +48,6 @@ def _ai_model() -> str:
     return os.environ.get("UIG_LAB_AI_MODEL", "qwen4-35b-a3b").strip() or "qwen4-35b-a3b"
 
 
-def _ai_ttl() -> int | None:
-    raw = os.environ.get("UIG_LAB_AI_TTL", "60").strip()
-    try:
-        ttl = int(raw)
-    except ValueError:
-        return 60
-    return ttl if ttl > 0 else None
 catalogue = {
     path.parent.name: parse_conf(path)
     for path in sorted((ROOT / "labs").glob("*/lab.conf"))
@@ -491,10 +484,7 @@ async def model_reply(messages, request):
 
     url = _ai_url()
     model = _ai_model()
-    ttl = _ai_ttl()
     payload = {"model": model, "max_tokens": 700, "temperature": 0.3, "messages": messages}
-    if ttl is not None:
-        payload["ttl"] = ttl
     try:
         async with httpx.AsyncClient(trust_env=False, timeout=120) as client:
             generate = asyncio.create_task(client.post(url, json=payload))
@@ -513,7 +503,7 @@ async def model_reply(messages, request):
                     task.cancel()
                 await asyncio.gather(*tasks, return_exceptions=True)
         if response.status_code != 200:
-            raise HTTPException(502, f"LM Studio rejected the request. Check that {model} is available.")
+            raise HTTPException(502, f"llama.cpp rejected the request. Check that {model} is available.")
         choice = response.json()["choices"][0]
         truncated = choice.get("finish_reason") == "length"
         reply = choice["message"]["content"]
@@ -526,7 +516,7 @@ async def model_reply(messages, request):
     except httpx.RequestError:
         raise HTTPException(
             503,
-            "Could not reach LM Studio. Start it with: lms server start --bind 127.0.0.1 --port 1234 "
+            "Could not reach the shared llama.cpp server "
             "(or set UIG_LAB_AI_URL if it listens on another address).",
         )
     except (ValueError, IndexError, KeyError, TypeError, AttributeError):

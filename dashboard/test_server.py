@@ -35,19 +35,6 @@ class AIConfigTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"UIG_LAB_AI_MODEL": "   "}, clear=False):
             self.assertEqual(server._ai_model(), "qwen4-35b-a3b")
 
-    def test_ai_ttl(self):
-        with mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("UIG_LAB_AI_TTL", None)
-            self.assertEqual(server._ai_ttl(), 60)
-        with mock.patch.dict(os.environ, {"UIG_LAB_AI_TTL": "0"}, clear=False):
-            self.assertIsNone(server._ai_ttl())
-        with mock.patch.dict(os.environ, {"UIG_LAB_AI_TTL": "-5"}, clear=False):
-            self.assertIsNone(server._ai_ttl())
-        with mock.patch.dict(os.environ, {"UIG_LAB_AI_TTL": "300"}, clear=False):
-            self.assertEqual(server._ai_ttl(), 300)
-        with mock.patch.dict(os.environ, {"UIG_LAB_AI_TTL": "not-a-number"}, clear=False):
-            self.assertEqual(server._ai_ttl(), 60)
-
 
 class HelperTests(unittest.TestCase):
     def test_image_extension(self):
