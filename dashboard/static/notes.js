@@ -76,6 +76,7 @@ function flash(message, ok = true) {
   notesMessage.textContent = message;
   notesMessage.dataset.ok = String(ok);
   notesMessage.hidden = false;
+  notesMessage.scrollIntoView({ block: "nearest" });
   clearTimeout(flash.timer);
   flash.timer = setTimeout(() => (notesMessage.hidden = true), 12000);
 }
@@ -92,7 +93,8 @@ async function refreshReading() {
     document.dispatchEvent(new Event("reading-updated"));
     const notes = [...fresh.querySelectorAll("h2")].find((h) => h.textContent.trim() === "My notes");
     const added = notes && nextSectionLastChild(notes);
-    (added || notes)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    (added || notes)?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "center" });
     if (added) {
       added.classList.add("just-added");
       setTimeout(() => added.classList.remove("just-added"), 2500);
@@ -120,6 +122,7 @@ shotFile.onchange = () => shotFile.files[0] && setImage(shotFile.files[0]);
 document.addEventListener(
   "paste",
   (event) => {
+    if (document.querySelector("dialog[open]:not(#shot-dialog):not(#chat-panel)")) return;
     const item = [...(event.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
     if (!item) return;
     event.preventDefault();
@@ -225,13 +228,21 @@ shotForm.addEventListener("submit", async (event) => {
 
 // ---- terminal selection as a code block
 
+let savingNote = false;
+function updateNoteSelection() {
+  noteSelection.disabled = savingNote || panel.hidden;
+}
+document.addEventListener("terminal-toggled", updateNoteSelection);
+updateNoteSelection();
+
 noteSelection.onclick = async () => {
   const text = panel.hidden ? "" : terminal?.getSelection() || "";
   if (!text.trim()) {
     flash("Select some text in the terminal first, then click Add selection to notes.", false);
     return;
   }
-  noteSelection.disabled = true;
+  savingNote = true;
+  updateNoteSelection();
   try {
     await fetchJSON(path + "/notes", {
       method: "POST",
@@ -244,6 +255,7 @@ noteSelection.onclick = async () => {
   } catch (error) {
     flash(error.message, false);
   } finally {
-    noteSelection.disabled = false;
+    savingNote = false;
+    updateNoteSelection();
   }
 };

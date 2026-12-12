@@ -20,7 +20,7 @@
 <body>
 <header class="mast"><div class="mast-inner">
   <a class="brand" href="/"><b aria-hidden="true">›_</b> Practice labs</a>
-  {% if lab %}<button id="chat-open" aria-controls="chat-panel" aria-expanded="false">Local AI</button>
+  {% if lab %}<button type="button" id="chat-open" aria-controls="chat-panel" aria-expanded="false">Local AI</button>
   {% else %}<span class="local">Local workbench</span>{% endif %}
 </div></header>
 <main>
@@ -136,11 +136,11 @@
 <section id="dock" data-lab="{{ name }}" aria-label="Lab terminal">
   <div id="grip" role="separator" tabindex="0" aria-label="Terminal height" aria-orientation="horizontal" hidden></div>
   <div class="controls">
-    <button id="toggle" aria-expanded="false" aria-controls="terminal">Open terminal ↑</button>
-    <button id="retry" hidden>Reconnect</button>
+    <button type="button" id="toggle" aria-expanded="false" aria-controls="terminal">Open terminal ↑</button>
+    <button type="button" id="retry" hidden>Reconnect</button>
     <span id="status" role="status"></span>
-    <button id="note-selection" title="Add the text selected in the terminal to My notes as a code block">Add selection to notes</button>
-    <button id="check" disabled>Check</button>
+    <button type="button" id="note-selection" disabled title="Open the terminal and select text to add it to My notes as a code block">Add selection to notes</button>
+    <button type="button" id="check" disabled>Check</button>
   </div>
   <div id="results" aria-live="polite" hidden></div><div id="terminal" hidden></div>
 </section>

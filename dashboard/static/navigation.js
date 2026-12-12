@@ -42,8 +42,7 @@ if (outline) {
   let headings = [];
   let links = [];
   function markSection() {
-    const top =
-      main.getBoundingClientRect().top + (innerWidth <= 760 ? 86 : 42);
+    const top = main.getBoundingClientRect().top + 48;
     let active = -1;
     headings.forEach((heading, index) => {
       if (heading.getBoundingClientRect().top <= top) active = index;

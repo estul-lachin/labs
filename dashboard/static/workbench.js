@@ -84,6 +84,7 @@ toggle.onclick = () => {
   const opening = panel.hidden;
   retry.hidden = true;
   panel.hidden = grip.hidden = !opening;
+  document.dispatchEvent(new Event("terminal-toggled"));
   toggle.setAttribute("aria-expanded", String(opening));
   toggle.textContent = opening ? "Hide terminal ↓" : "Open terminal ↑";
   if (!opening) return;
