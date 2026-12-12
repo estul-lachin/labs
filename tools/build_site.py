@@ -230,19 +230,36 @@ def normalize_lists(text):
 
     The READMEs indent a nested list under its parent's text, as GitHub (CommonMark) expects: 3 spaces
     under "1. ", 2 under "- ". Python-Markdown would fold those items into the parent's paragraph.
+    Also insert a blank line before a list item following a paragraph block, and turn fenced code blocks
+    indented inside list items into indented code blocks (Python-Markdown only parses top-level fences).
     """
-    out, stack, fence, blank = [], [], None, False  # stack: content column of each open list item
+    out, stack, fence, blank, in_para = [], [], None, True, False  # stack: content column of open items
     for line in text.splitlines():
         body = line.lstrip(" ")
         indent = len(line) - len(body)
-        if fence:  # inside a code block: move it with its list item, change nothing else
-            out.append(" " * max(indent + fence[1], 0) + body)
-            if body.startswith(fence[0]) and not body.strip(fence[0][0]).strip():
+        if fence:
+            f_mark, f_shift, f_depth, f_indent = fence
+            if body.startswith(f_mark) and not body.strip(f_mark[0]).strip():
+                if f_depth == 0:
+                    out.append(" " * max(indent + f_shift, 0) + body)
+                else:
+                    out.append("")
+                    blank = True
+                    in_para = False
                 fence = None
+                continue
+            if f_depth == 0:
+                out.append(" " * max(indent + f_shift, 0) + body)
+            elif not body:
+                out.append("")
+            else:
+                rel = max(0, indent - f_indent)
+                out.append(" " * (4 * (f_depth + 1) + rel) + body)
             continue
         if not body:
             out.append("")
             blank = True
+            in_para = False
             continue
         item = LIST_ITEM.match(line)
         # A line belongs to the innermost item whose text column it reaches. One that does not reach it
@@ -251,21 +268,53 @@ def normalize_lists(text):
         if depth < len(stack) and (blank or item or indent == 0):
             del stack[depth:]
         depth = min(depth, len(stack))
+        m = re.match(r"(`{3,}|~{3,})", body)
+        if m and depth > 0:
+            if out and out[-1] != "":
+                out.append("")
+            fence = (m.group(1), 0, depth, indent)
+            in_para = False
+            blank = False
+            continue
+        if item and in_para and not blank:
+            out.append("")
         base = stack[depth - 1] if depth else 0
         shift = 4 * depth - base
         out.append(" " * max(indent + shift, 0) + body)
         if item:
             stack.append(indent + len(item.group(2)) + len(item.group(3)))
-        m = re.match(r"(`{3,}|~{3,})", body)
-        if m:
-            fence = (m.group(1), shift)
+            in_para = False
+        elif m:
+            fence = (m.group(1), shift, 0, indent)
+            in_para = False
+        elif body.startswith(("#", ">", "<")):
+            in_para = False
+        elif blank or depth == 0:
+            in_para = True
         blank = False
     return "\n".join(out)
 
 
+def normalize_headings(body):
+    """Keep README headings at h2..h6 with no skipped levels, preserving sibling alignment."""
+    stack = [(0, 1)]  # (original heading level, emitted heading level)
+
+    def fix(m):
+        raw = int(m.group(1))
+        while len(stack) > 1 and stack[-1][0] >= raw:
+            stack.pop()
+        out = min(6, stack[-1][1] + 1)
+        stack.append((raw, out))
+        return f"<h{out}{m.group(2)}>{m.group(3)}</h{out}>"
+
+    return re.sub(r"<h([1-6])([^>]*)>(.*?)</h\1>", fix, body, flags=re.S)
+
+
 def render_readme(text, base):
     md = markdown.Markdown(extensions=["extra", "sane_lists"], output_format="html")
-    return rewrite_links(md.convert(normalize_lists(clean_readme(text))), base)
+    body = rewrite_links(md.convert(normalize_lists(clean_readme(text))), base)
+    body = normalize_headings(body)
+    return re.sub(r'<th(?![^>]*\bscope=)([^>]*)>', r'<th scope="col"\1>', body)
 
 
 # ---------------------------------------------------------------- pages
@@ -277,7 +326,8 @@ def fmt_date(dt):
 def page(title, body, depth, current="", path="", description=SITE_DESCRIPTION):
     # depth = how deep the page sits below the site root; None = absolute links (404 page,
     # which GitHub Pages serves at any missing URL). path = the page's URL path, for link previews.
-    rel = "/labs/" if depth is None else "../" * depth
+    is_404 = depth is None
+    rel = "/labs/" if is_404 else "../" * depth
     nav = [("Labs", rel or "./", "home")]
     if HAS_PROJECTS or current == "projects":  # no nav link to an empty projects page
         nav.append(("Projects", f"{rel}projects/", "projects"))
@@ -288,6 +338,11 @@ def page(title, body, depth, current="", path="", description=SITE_DESCRIPTION):
         for label, href, key in nav
     )
     full_title = f"{OWNER} · Hands-on IT labs" if title == "uig-lab" else f"{title} · {OWNER}"
+    extra_head = ('<meta name="robots" content="noindex">' if is_404 else
+                  f'<meta property="og:url" content="{e(f"{SITE_URL}/{path}")}">\n'
+                  f'<link rel="canonical" href="{e(f"{SITE_URL}/{path}")}">')
+    nav_curr = "" if is_404 else ' aria-current="page"'
+    main_cls = "wrap notfound" if is_404 else "wrap"
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -301,7 +356,7 @@ def page(title, body, depth, current="", path="", description=SITE_DESCRIPTION):
 <meta property="og:site_name" content="{OWNER} · uig.me/labs">
 <meta property="og:title" content="{e(full_title)}">
 <meta property="og:description" content="{e(description)}">
-<meta property="og:url" content="{e(f"{SITE_URL}/{path}")}">
+{extra_head}
 <meta property="og:image" content="{SITE_URL}/{OG_IMAGE}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -316,23 +371,25 @@ def page(title, body, depth, current="", path="", description=SITE_DESCRIPTION):
   integrity="{COUNTER_SRI}" crossorigin="anonymous"></script>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header class="site-header">
   <div class="wrap">
     <div class="crumb"><a class="brand" href="https://uig.me/">{OWNER}</a><a class="section" href="{rel or './'}">Practice labs</a></div>
     <nav>
-      <a href="https://uig.me/#work" aria-current="page">Work</a>
+      <a href="https://uig.me/#work"{nav_curr}>Work</a>
       <a href="https://uig.me/writing/">Writing</a>
       <a href="https://uig.me/about/">About</a>
       <a href="https://uig.me/Estul-Lachin-Resume.pdf">Résumé</a>
     </nav>
   </div>
 </header>
-<main class="wrap">
+<main class="{main_cls}" id="main">
 <p class="subnav">{subnav}</p>
 {body}
 </main>
 <footer class="site-footer">
   <div class="wrap">
+    <a href="mailto:hello@uig.me">hello@uig.me</a> ·
     <a href="{LINKEDIN_URL}">LinkedIn</a> ·
     <a href="{PROFILE_URL}">GitHub</a> ·
     <a href="{REPO_URL}">Source</a>
@@ -358,9 +415,9 @@ NOT_CHECKED = ('<span class="badge" title="Written up by me; there is no automat
                "Documented project · not auto-checked</span>")
 
 
-def project_card(p, rel):
+def project_card(p, rel, heading="h3"):
     c = p["conf"]
-    return (f'<article class="card"><h3><a href="{rel}projects/{e(p["name"])}/">{e(c["TITLE"] or p["name"])}</a></h3>'
+    return (f'<article class="card"><{heading}><a href="{rel}projects/{e(p["name"])}/">{e(c["TITLE"] or p["name"])}</a></{heading}>'
             f'<p>{e(c["SUMMARY"])}</p>{tags_html(c)}'
             f'<p class="status project">Documented {e(c["DATE"])}</p></article>')
 
@@ -391,8 +448,8 @@ def build_home(labs, projects):
     rows = []
     for cat in cats:
         done = sum(1 for l in passed if l["conf"]["CATEGORY"] == cat)
-        rows.append(f'<li><a href="#cat-{e(cat)}">{e(category_name(cat))}</a>'
-                    f'<span class="count">{done}</span></li>')
+        rows.append(f'<li><a href="#cat-{e(cat)}">{e(category_name(cat))}'
+                    f'<span class="count">{done}</span></a></li>')
     if rows:
         parts.append('<section><h2 class="small-heading">Passed by category</h2>'
                      '<ul class="by-category">' + "".join(rows) + "</ul></section>")
@@ -483,7 +540,7 @@ def build_project(p):
 
 def build_projects_index(projects):
     if projects:
-        items = f'<div class="cards">{"".join(project_card(p, "../") for p in projects)}</div>'
+        items = f'<div class="cards">{"".join(project_card(p, "../", heading="h2") for p in projects)}</div>'
     else:
         items = '<p class="empty">No documented projects yet.</p>'
     body = ("<h1>Documented projects</h1>\n"
