@@ -428,7 +428,7 @@ def build_home(labs, projects):
         '<section class="intro">',
         "<h1>Hands-on IT labs</h1>",
         f'<p class="byline">{e(OWNER)} · {e(BYLINE)}</p>',
-        "<p>Labs and projects from the IT skills I'm learning.</p>",
+        "<p>Security investigations, detection tests and hands-on IT practice.</p>",
         "</section>",
     ]
     latest = max((p["_time"] for l in passed for p in l["passes"]), default=None)
@@ -442,6 +442,13 @@ def build_home(labs, projects):
                      f'<span class="label">latest pass</span></div>')
     parts.append('<section class="stats">' + "".join(stats) + "</section>")
 
+    if projects:
+        parts.append('<section class="category" id="projects"><h2>Documented projects</h2>'
+                     '<p class="lead">I documented these projects with notes and screenshots. '
+                     'I verified the results manually.</p>'
+                     f'<div class="cards">{"".join(project_card(p, "") for p in projects)}</div></section>')
+    parts.append('<details class="archive"><summary>Learning archive · '
+                 f'{len(passed)} passed labs</summary>')
     # Only passed labs count; unpassed labs are never shown or counted.
     cats = sorted({l["conf"]["CATEGORY"] for l in passed},
                   key=lambda c: list(CATEGORIES).index(c) if c in CATEGORIES else 99)
@@ -472,11 +479,7 @@ def build_home(labs, projects):
             )
         parts.append(f'<section class="category" id="cat-{e(cat)}"><h2>{e(category_name(cat))}</h2>'
                      f'<div class="cards">{"".join(cards)}</div></section>')
-    if projects:
-        parts.append('<section class="category" id="projects"><h2>Documented projects</h2>'
-                     '<p class="lead">Written up with notes and screenshots. Unlike the labs above, '
-                     'these have no automated check.</p>'
-                     f'<div class="cards">{"".join(project_card(p, "") for p in projects)}</div></section>')
+    parts.append("</details>")
     return page("uig-lab", "\n".join(parts), 0, "home")
 
 
@@ -659,6 +662,13 @@ def main():
         write(out / "projects" / p["name"] / "index.html", build_project(p))
         copy_screenshots(f"projects/{p['name']}", out)
 
+    urls = [f"{SITE_URL}/{page.relative_to(out).as_posix()[:-len('index.html')]}"
+            for page in sorted(out.rglob("index.html"))]
+    sitemap = ('<?xml version="1.0" encoding="UTF-8"?>\n'
+               '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+               + "".join(f"  <url><loc>{e(url)}</loc></url>\n" for url in urls)
+               + "</urlset>\n")
+    write(out / "sitemap.xml", sitemap)
     write(out / "summary.json", build_summary(labs, projects))
     leak_check(out)
     print(f"Built {out}: {len(passed)} of {len(labs)} public labs passed, "

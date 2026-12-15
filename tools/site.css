@@ -223,3 +223,6 @@ main.wrap.notfound { padding-top: 64px; }
 .subnav a { color: var(--muted); }
 .subnav a:hover { color: var(--accent); text-decoration: none; }
 .subnav [aria-current="page"] { color: var(--accent); font-weight: 600; }
+
+.archive { margin: 2rem 0; border-top: 1px solid var(--border); }
+.archive > summary { padding: 1rem 0; color: var(--accent); font-weight: 600; cursor: pointer; }
